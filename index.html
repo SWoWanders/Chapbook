@@ -306,20 +306,91 @@ async function ensureBrowserAI(modelKey) {
   const rec = (webllm.prebuiltAppConfig.model_list || []).find((m) => m.model_id === id);
   if (!rec) throw new Error("This version of the AI library doesn't know the model " + id);
   await preflight(rec);
-  const progress = (r) => setStatus("Model: " + (r.text || "loading…") + "\n(first time only; after this it loads from your device)", r.progress || 0);
-  // Try the normal browser cache first, then IndexedDB storage, which some phones handle better.
-  let lastErr = null;
-  for (const backend of ["cache", "indexeddb"]) {
-    try {
-      mlc = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: backend } });
-      mlcModel = id; return;
-    } catch (e) {
-      lastErr = e; mlc = null;
-      setStatus(`Download hiccup (${String(e.message || e).slice(0, 80)}). Retrying with different storage…`);
-      await sleep(1500);
+  // Download the model's weight files ourselves, with real MB-by-MB progress, stall detection and
+  // retries, straight into the same browser cache WebLLM reads from. Files already saved are skipped,
+  // so an interrupted download picks up where it left off.
+  await prefetchWeights(rec);
+  // Then hand over to WebLLM to load the model onto the graphics chip, with a watchdog.
+  let lastTick = Date.now();
+  const progress = (r) => { lastTick = Date.now(); setStatus("Getting the model ready: " + (r.text || "loading…").replace(/ It can take a while.*$/, ""), r.progress || 0); };
+  let timer = null;
+  const watchdog = new Promise((_, rej) => { timer = setInterval(() => { if (Date.now() - lastTick > LOAD_STALL_MS) rej(new Error("The model stopped responding while loading onto this device's graphics chip. It may be too big for this phone; try the Small model")); }, 2000); });
+  try {
+    mlc = await Promise.race([webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: "cache" } }), watchdog]);
+    mlcModel = id;
+  } finally { clearInterval(timer); }
+}
+const STALL_MS = window.__stallMs || 30000;          // a weight file that sends nothing for 30 s gets restarted
+const LOAD_STALL_MS = 180000;    // loading onto the GPU that reports nothing for 3 min is given up on
+function modelBaseUrl(model) { let u = model.endsWith("/") ? model : model + "/"; if (!/\/resolve\/.+\//.test(u)) u += "resolve/main/"; return new URL(u).href; }
+async function prefetchWeights(rec) {
+  if (!("caches" in window)) return; // no Cache API: let WebLLM handle it
+  const base = modelBaseUrl(rec.model);
+  const cache = await caches.open("webllm/model");
+  setStatus("Reading the model's file list…", 0.04);
+  const manifest = await (await fetchWithStall(base + "tensor-cache.json")).json();
+  const shards = (manifest.records || []).map((r) => ({ url: new URL(r.dataPath, base).href, n: r.nbytes || 0 }));
+  const total = shards.reduce((a, b) => a + b.n, 0) || 1;
+  let done = 0;
+  const todo = [];
+  for (const sh of shards) { if (await cache.match(sh.url)) done += sh.n; else todo.push(sh); }
+  if (!todo.length) return;
+  const t0 = Date.now(), startDone = done;
+  const mb = (b) => (b / 1048576).toFixed(0);
+  const report = () => {
+    const secs = (Date.now() - t0) / 1000;
+    const rate = secs > 1 ? (done - startDone) / 1048576 / secs : 0;
+    const left = rate > 0.01 ? Math.round((total - done) / 1048576 / rate) : null;
+    setStatus(`Downloading the model: ${mb(done)} of ${mb(total)} MB` + (rate ? ` · ${rate.toFixed(1)} MB/s` : "") + (left != null ? ` · about ${left > 90 ? Math.round(left / 60) + " min" : left + " s"} left` : "") + "\n(first time only; it's saved on this device after this. Wi-Fi is much faster)", 0.05 + 0.8 * (done / total));
+  };
+  report();
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      if (stopFlag) throw new Error("Stopped");
+      const sh = todo[next++];
+      let got = 0, lastErr = null;
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        try {
+          const blob = await fetchWithStall(sh.url, (n) => { got += n; done += n; report(); }, true);
+          await cache.put(sh.url, new Response(blob, { headers: { "Content-Type": "application/octet-stream" } }));
+          lastErr = null; break;
+        } catch (e) {
+          lastErr = e; done -= got; got = 0;
+          if (String(e.message) === "Stopped") throw e;
+          setStatus(`A piece of the model stalled (${String(e.message || e).slice(0, 60)}). Retrying, attempt ${attempt + 1} of 4…`);
+          await sleep(1500 * attempt);
+        }
+      }
+      if (lastErr) throw new Error("A piece of the model kept failing to download (" + (lastErr.message || lastErr) + "). The connection may be too unsteady; try Wi-Fi");
     }
-  }
-  throw new Error("The model download failed twice (" + (lastErr && (lastErr.message || lastErr)) + "). A shaky mobile connection can do this; Wi-Fi usually fixes it");
+  };
+  await Promise.all([worker(), worker()]);
+  report();
+}
+// fetch that aborts if no bytes arrive for STALL_MS; returns a Blob (asBlob) or the Response
+async function fetchWithStall(url, onBytes, asBlob) {
+  const ctl = new AbortController();
+  let last = Date.now();
+  const iv = setInterval(() => { if (Date.now() - last > STALL_MS || stopFlag) ctl.abort(); }, 1000);
+  try {
+    const res = await fetch(url, { signal: ctl.signal });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    if (!asBlob) return res;
+    const reader = res.body.getReader();
+    const parts = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      last = Date.now(); parts.push(value);
+      if (onBytes) onBytes(value.byteLength);
+    }
+    return new Blob(parts);
+  } catch (e) {
+    if (stopFlag) throw new Error("Stopped");
+    if (e.name === "AbortError") throw new Error("no data for " + STALL_MS / 1000 + " seconds");
+    throw e;
+  } finally { clearInterval(iv); }
 }
 // Check each server the model comes from, so a failure names the culprit instead of "Failed to fetch"
 async function preflight(rec) {
@@ -989,6 +1060,7 @@ async function startEngine(cfg) {
       return { ...cfg, engine: "cutup" };
     }
     const why = String(e.message || e);
+    if (why === "Stopped") throw new Error("Stopped before the model finished downloading. What's downloaded so far is kept");
     setStatus("The in-browser AI didn't load: " + why + ".");
     if (confirm("The in-browser AI didn't load:\n\n" + why + ".\n\nMake this chapbook with the Cut-up machine instead?")) {
       toast("Using the Cut-up machine for this one.");
