@@ -316,8 +316,9 @@ async function ensureBrowserAI(modelKey) {
   let timer = null;
   const watchdog = new Promise((_, rej) => { timer = setInterval(() => { if (Date.now() - lastTick > LOAD_STALL_MS) rej(new Error("The model stopped responding while loading onto this device's graphics chip. It may be too big for this phone; try the Small model")); }, 2000); });
   try {
-    mlc = await Promise.race([webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: "cache" } }), watchdog]);
+    mlc = await Promise.race([webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: "cache" } }, { context_window_size: 2048 }), watchdog]);
     mlcModel = id;
+    setStatus(`AI ready: ${MODEL_IDS[modelKey] || id} (${quant === "q4f16_1" ? "16-bit" : "32-bit"} graphics mode). Keep this screen open while it writes.`, 0.05);
   } finally { clearInterval(timer); }
 }
 const STALL_MS = window.__stallMs || 30000;          // a weight file that sends nothing for 30 s gets restarted
@@ -341,7 +342,7 @@ async function prefetchWeights(rec) {
     const secs = (Date.now() - t0) / 1000;
     const rate = secs > 1 ? (done - startDone) / 1048576 / secs : 0;
     const left = rate > 0.01 ? Math.round((total - done) / 1048576 / rate) : null;
-    setStatus(`Downloading the model: ${mb(done)} of ${mb(total)} MB` + (rate ? ` · ${rate.toFixed(1)} MB/s` : "") + (left != null ? ` · about ${left > 90 ? Math.round(left / 60) + " min" : left + " s"} left` : "") + "\n(first time only; it's saved on this device after this. Wi-Fi is much faster)", 0.05 + 0.8 * (done / total));
+    setStatus(`Downloading the model: ${mb(done)} of ${mb(total)} MB` + (rate ? ` · ${rate.toFixed(1)} MB/s` : "") + (left != null ? ` · about ${left > 90 ? Math.round(left / 60) + " min" : left + " s"} left` : "") + "\n(first time only; it's saved on this device after this. Keep this screen open; Wi-Fi is much faster)", 0.05 + 0.8 * (done / total));
   };
   report();
   let next = 0;
@@ -415,8 +416,23 @@ async function askBrowser(system, user, opts) {
     temperature: opts.json ? 0.3 : 0.95, top_p: 0.95, max_tokens: opts.max || 500,
   };
   if (opts.json) req.response_format = { type: "json_object" };
-  const r = await mlc.chat.completions.create(req);
-  return ((r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || "").trim();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const r = await mlc.chat.completions.create(req);
+      return ((r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || "").trim();
+    } catch (e) {
+      const msg = String(e.message || e);
+      const gpuLost = /GPUBuffer|GPUDevice|device (was )?lost|Instance reference|mapAsync|DeviceLost|destroyed/i.test(msg);
+      if (!gpuLost) throw e;
+      if (attempt >= 2) throw new Error("Your phone's graphics chip dropped the AI twice in a row (" + msg.slice(0, 80) + "). This usually means it ran short of memory. Close other apps and tabs and try again, or use the Gemini option or the Cut-up machine");
+      // The phone took the graphics chip away (low memory, or the tab went to the background). Reload from the saved copy and try again.
+      setStatus("The phone's graphics chip dropped the AI. Reloading it from the copy saved on this device…");
+      const key = Object.keys(MODEL_IDS).find((k) => mlcModel.startsWith(MODEL_IDS[k])) || "small";
+      try { await mlc.unload(); } catch {}
+      mlc = null; mlcModel = "";
+      await ensureBrowserAI(key);
+    }
+  }
 }
 
 // =====================================================================
