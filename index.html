@@ -117,7 +117,7 @@
       <div class="sub" id="browserOpts">
         <select id="model">
           <option value="small">Small model: faster, smaller download</option>
-          <option value="standard" selected>Standard model: better poems, about 1 GB download</option>
+          <option value="standard" selected>Standard model: better poems, about 1 GB download (best on Wi-Fi / laptop)</option>
         </select>
       </div>
       <label class="engine"><input type="radio" name="engine" value="cloud" />
@@ -298,12 +298,45 @@ async function ensureBrowserAI(modelKey) {
   const id = `${MODEL_IDS[modelKey] || MODEL_IDS.standard}-${quant}-MLC`;
   if (mlc && mlcModel === id) return;
   setStatus("Loading the in-browser AI library…", 0.02);
-  if (!webllm) webllm = await import(WEBLLM_URL);
+  if (!webllm) {
+    try { webllm = await import(WEBLLM_URL); }
+    catch (e) { throw new Error("Couldn't download the AI library from esm.run (" + (e.message || e) + ")"); }
+  }
   if (mlc) { try { await mlc.unload(); } catch {} mlc = null; }
-  mlc = await webllm.CreateMLCEngine(id, {
-    initProgressCallback: (r) => setStatus("Model: " + (r.text || "loading…") + "\n(first time only; after this it loads from your device)", r.progress || 0),
-  });
-  mlcModel = id;
+  const rec = (webllm.prebuiltAppConfig.model_list || []).find((m) => m.model_id === id);
+  if (!rec) throw new Error("This version of the AI library doesn't know the model " + id);
+  await preflight(rec);
+  const progress = (r) => setStatus("Model: " + (r.text || "loading…") + "\n(first time only; after this it loads from your device)", r.progress || 0);
+  // Try the normal browser cache first, then IndexedDB storage, which some phones handle better.
+  let lastErr = null;
+  for (const backend of ["cache", "indexeddb"]) {
+    try {
+      mlc = await webllm.CreateMLCEngine(id, { initProgressCallback: progress, appConfig: { ...webllm.prebuiltAppConfig, cacheBackend: backend } });
+      mlcModel = id; return;
+    } catch (e) {
+      lastErr = e; mlc = null;
+      setStatus(`Download hiccup (${String(e.message || e).slice(0, 80)}). Retrying with different storage…`);
+      await sleep(1500);
+    }
+  }
+  throw new Error("The model download failed twice (" + (lastErr && (lastErr.message || lastErr)) + "). A shaky mobile connection can do this; Wi-Fi usually fixes it");
+}
+// Check each server the model comes from, so a failure names the culprit instead of "Failed to fetch"
+async function preflight(rec) {
+  const checks = [
+    ["huggingface.co, where the model's weights live", rec.model.replace(/\/+$/, "") + "/resolve/main/mlc-chat-config.json"],
+    ["raw.githubusercontent.com, where the model's program lives", rec.model_lib],
+  ];
+  for (const [name, url] of checks) {
+    setStatus("Checking " + name.split(",")[0] + "…", 0.03);
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      try { r.body && r.body.cancel(); } catch {}
+      if (!r.ok) throw new Error("HTTP " + r.status);
+    } catch (e) {
+      throw new Error(`Couldn't reach ${name} (${e.message || e}). Something on this connection or device is blocking it: an ad blocker, Data Saver, a work/school network or a VPN`);
+    }
+  }
 }
 async function askBrowser(system, user, opts) {
   const req = {
@@ -955,7 +988,13 @@ async function startEngine(cfg) {
       document.querySelector("input[name=engine][value=cutup]").checked = true; syncEngineUI();
       return { ...cfg, engine: "cutup" };
     }
-    throw new Error("The in-browser AI didn't load: " + (e.message || e) + ". Try the Small model, the Gemini option, or the Cut-up machine.");
+    const why = String(e.message || e);
+    setStatus("The in-browser AI didn't load: " + why + ".");
+    if (confirm("The in-browser AI didn't load:\n\n" + why + ".\n\nMake this chapbook with the Cut-up machine instead?")) {
+      toast("Using the Cut-up machine for this one.");
+      return { ...cfg, engine: "cutup" };
+    }
+    throw new Error("The in-browser AI didn't load: " + why + ". Try Wi-Fi, the Small model, the Gemini option or the Cut-up machine");
   }
 }
 
@@ -1191,7 +1230,9 @@ async function refreshShelf() {
 // =====================================================================
 //  WIRING
 // =====================================================================
-applySettings(readSettings());
+const saved = readSettings();
+applySettings(saved);
+if (!saved && /Android|iPhone|iPad/i.test(navigator.userAgent)) $("model").value = "small";
 syncEngineUI();
 $("theme").value = PREMISES[Math.floor(Math.random() * PREMISES.length)];
 document.querySelectorAll("input[name=engine]").forEach((r) => r.addEventListener("change", syncEngineUI));
