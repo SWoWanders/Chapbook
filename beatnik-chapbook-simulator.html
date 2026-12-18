@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The Beatnik Chapbook Simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Special+Elite&family=Permanent+Marker&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root { --bg:#1e1a16; --paper:#efe6cf; --paper2:#e2d5b5; --ink:#2a2420; --faint:#6b5f4a; --red:#b33a3a; --teal:#3f6b5e; --brown:#8b5a2b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:'Courier Prime', 'Courier New', monospace; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 20px 14px 90px; }
+  header { text-align:center; color:var(--paper); padding: 18px 0 8px; }
+  header .kicker { font-size: 11px; letter-spacing: .25em; color:#c9a877; text-transform: uppercase; }
+  header h1 { font-family:'Special Elite', monospace; font-size: clamp(26px, 7vw, 42px); margin: 8px 0 4px; letter-spacing: .02em; transform: rotate(-1deg); }
+  header p { font-style: italic; color:#b8ab90; margin: 4px 0 0; font-size: 14px; }
+  .card { background: var(--paper); border-radius: 4px; padding: 18px; margin: 18px 0; box-shadow: 0 2px 0 #00000055, 0 8px 24px #00000044; position: relative; }
+  .card h2 { font-family:'Special Elite', monospace; font-size: 20px; margin: 0 0 12px; }
+  .card .tape { position:absolute; top:-10px; left: 50%; width: 90px; height: 22px; margin-left:-45px; background: #f3ecd2b0; transform: rotate(-3deg); box-shadow: 0 1px 2px #0002; }
+  label { display:block; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 4px; }
+  input[type=text], input[type=password], textarea, select { width:100%; padding: 10px; font-family: 'Courier Prime', monospace; font-size: 15px; background:#fffaf0; border:1px solid var(--paper2); border-radius: 3px; color: var(--ink); }
+  textarea { resize: vertical; }
+  .row { display:flex; gap: 10px; align-items:center; flex-wrap: wrap; }
+  .row > * { flex: 1 1 140px; }
+  .btn { font-family:'Special Elite', monospace; font-size: 15px; border: 2px solid var(--ink); background: var(--ink); color: var(--paper); padding: 11px 16px; border-radius: 3px; cursor: pointer; }
+  .btn.ghost { background: transparent; color: var(--ink); }
+  .btn.small { font-size: 12px; padding: 5px 9px; border-width: 1px; }
+  .btn.red { background: var(--red); border-color: var(--red); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .engines { display:grid; gap: 8px; }
+  .engine { text-transform:none; letter-spacing:0; font-size:14px; color:var(--ink); margin:0; display:flex; gap: 10px; align-items:flex-start; border:1px solid var(--paper2); background:#fffaf0; padding: 10px; border-radius: 3px; cursor:pointer; }
+  .engine input { margin-top: 3px; }
+  .engine b { font-family:'Special Elite', monospace; font-weight: normal; font-size: 15px; }
+  .engine small { display:block; color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .sub { margin: 4px 0 0 26px; }
+  .hint { font-size: 12px; color: var(--faint); margin-top: 4px; line-height: 1.4; }
+  details summary { cursor:pointer; font-size: 13px; color: var(--brown); margin-top: 12px; }
+  .styles { display:flex; gap: 8px; flex-wrap: wrap; }
+  .styles label.opt { flex: 1 1 120px; margin: 0; text-transform:none; letter-spacing: 0; font-size: 13px; color: var(--ink); border:1px solid var(--paper2); background:#fffaf0; padding: 8px; border-radius: 3px; cursor: pointer; }
+  .progress { height: 8px; background: var(--paper2); border-radius: 4px; overflow:hidden; margin-top: 8px; }
+  .progress > div { height: 100%; width: 0; background: var(--teal); transition: width .3s; }
+  #status { font-size: 13px; color: var(--faint); margin-top: 8px; white-space: pre-line; }
+  .log { margin-top: 12px; }
+  .logpoem { border-top: 1px dashed var(--paper2); padding: 10px 0; font-size: 13px; }
+  .logpoem .t { font-family:'Special Elite', monospace; font-size: 15px; }
+  .score { display:inline-block; border:1px solid var(--paper2); border-radius: 3px; padding: 0 5px; margin: 2px 4px 2px 0; font-size: 11px; }
+  .score.hi { border-color: var(--teal); color: var(--teal); }
+  .note { font-style: italic; color: var(--faint); }
+  pre.draft { white-space: pre-wrap; font-family: 'Courier Prime', monospace; font-size: 12px; background:#fffaf0; padding: 8px; border-radius: 3px; }
+  .pages { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+  .page { text-align:center; }
+  .page canvas { width: 100%; height: auto; display:block; box-shadow: 0 2px 8px #0005; background: #fff; }
+  .page .cap { font-size: 11px; color: var(--faint); margin: 5px 0; }
+  .page .tools { display:flex; gap: 4px; justify-content:center; flex-wrap: wrap; }
+  .editor { margin-top: 10px; }
+  .exports { display:grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .shelf-item { display:flex; justify-content: space-between; align-items:center; gap: 8px; border-bottom: 1px dashed var(--paper2); padding: 8px 0; font-size: 14px; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 3px; font-size: 14px; max-width: 92vw; opacity: 0; pointer-events:none; transition: opacity .25s; z-index: 50; border: 1px solid #c9a877; }
+  #toast.show { opacity: 1; }
+  #toast.err { background: var(--red); }
+  .hidden { display:none !important; }
+  #modal { position: fixed; inset: 0; background: #000c; display:flex; align-items:center; justify-content:center; z-index: 40; padding: 14px; }
+  #modal .box { background: var(--paper); max-width: 560px; width: 100%; max-height: 92vh; overflow:auto; padding: 16px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">typed · cut · pasted · stapled</div>
+    <h1>The Beatnik Chapbook Simulator</h1>
+    <p>A little book of wild verse, written and illustrated by machines, free of charge.</p>
+  </header>
+
+  <!-- ============ SETUP ============ -->
+  <section class="card" id="setupCard">
+    <div class="tape"></div>
+    <h2>1 · The book</h2>
+    <label for="theme">What's it about?</label>
+    <div class="row" style="align-items:flex-start">
+      <textarea id="theme" rows="3" style="flex: 1 1 100%"></textarea>
+    </div>
+    <div class="row" style="margin-top:6px"><button class="btn small ghost" id="rollTheme" style="flex:0 0 auto">🎲 Another premise</button></div>
+
+    <div class="row">
+      <div><label for="title">Title <span style="text-transform:none">(blank = the machine names it)</span></label><input type="text" id="title" placeholder="leave blank, or type one" /></div>
+      <div><label for="poet">Pen name</label><input type="text" id="poet" placeholder="e.g. Steve the Wanderer" /></div>
+    </div>
+    <div class="row">
+      <div><label for="count">Poems</label>
+        <select id="count"><option>5</option><option selected>6</option><option>7</option><option>8</option></select></div>
+      <div><label for="dedication">Dedication</label><input type="text" id="dedication" placeholder="for everybody still awake" /></div>
+    </div>
+
+    <label>Art style</label>
+    <div class="styles">
+      <label class="opt"><input type="radio" name="style" value="pencil" checked /> Pencil &amp; coffee stains</label>
+      <label class="opt"><input type="radio" name="style" value="linocut" /> Linocut block print</label>
+      <label class="opt"><input type="radio" name="style" value="mimeo" /> Purple mimeograph</label>
+      <label class="opt"><input type="radio" name="style" value="collage" /> Mixed media collage</label>
+    </div>
+
+    <details>
+      <summary>✂ Cut-up source text (optional, used by Cut-up mode)</summary>
+      <textarea id="cutsrc" rows="5" placeholder="Paste your own writing, lyrics you wrote, notes, a public-domain passage… Cut-up mode slices it into fragments and reassembles them, Burroughs-style."></textarea>
+    </details>
+  </section>
+
+  <!-- ============ ENGINE ============ -->
+  <section class="card">
+    <div class="tape"></div>
+    <h2>2 · Who writes it</h2>
+    <div class="engines">
+      <label class="engine"><input type="radio" name="engine" value="browser" checked />
+        <span><b>AI in your browser</b><small>Free, no keys, nothing leaves your device. Downloads a small model the first time, then works offline. Needs WebGPU (recent Chrome).</small></span></label>
+      <div class="sub" id="browserOpts">
+        <select id="model">
+          <option value="small">Small model: faster, smaller download</option>
+          <option value="standard" selected>Standard model: better poems, about 1 GB download</option>
+        </select>
+      </div>
+      <label class="engine"><input type="radio" name="engine" value="cloud" />
+        <span><b>Gemini free tier / your Worker</b><small>Better writing. Paste a free Gemini key (aistudio.google.com/apikey) or your Worker URL. Nothing is stored unless you tick "remember".</small></span></label>
+      <div class="sub hidden" id="cloudOpts"><input type="password" id="cloudKey" placeholder="AIza…  or  https://your-worker.workers.dev" /></div>
+      <label class="engine"><input type="radio" name="engine" value="cutup" />
+        <span><b>Cut-up machine (no AI)</b><small>Instant, works anywhere. Slices word banks, your theme and your source text into new lines.</small></span></label>
+    </div>
+
+    <div class="row">
+      <div><label for="critic">Critic rounds</label>
+        <select id="critic"><option value="0">0: first draft only</option><option value="1" selected>1: one critique &amp; revision</option><option value="2">2: up to two</option></select></div>
+    </div>
+
+    <details>
+      <summary>🖼 FLUX illustrations through your Cloudflare Worker (optional)</summary>
+      <p class="hint">Without this, every picture is drawn right here in the browser in the art style you picked. With it, FLUX paints each one (free tier, 10,000 neurons/day) and the ink drawing is the backup if it fails.</p>
+      <label><input type="checkbox" id="useFlux" /> Use FLUX pictures</label>
+      <input type="text" id="workerUrl" placeholder="https://loom-illustrator.your-subdomain.workers.dev" style="margin-top:6px" />
+      <input type="password" id="workerSecret" placeholder="Worker secret (SHARED_SECRET)" style="margin-top:6px" />
+    </details>
+    <label style="text-transform:none; letter-spacing:0; font-size:13px; margin-top:14px"><input type="checkbox" id="remember" /> Remember keys &amp; settings on this device</label>
+  </section>
+
+  <!-- ============ GO ============ -->
+  <section class="card">
+    <div class="tape"></div>
+    <h2>3 · Make the chapbook</h2>
+    <div class="row">
+      <button class="btn" id="goBtn">✍ Write the chapbook</button>
+      <button class="btn red hidden" id="stopBtn" style="flex:0 0 auto">Stop</button>
+    </div>
+    <div class="progress"><div id="bar"></div></div>
+    <div id="status">Ready when you are.</div>
+    <div class="log" id="log"></div>
+  </section>
+
+  <!-- ============ BOOK ============ -->
+  <section class="card hidden" id="bookCard">
+    <div class="tape"></div>
+    <h2 id="bookHead">The book</h2>
+    <p class="hint">Tap a poem's buttons to edit it, rewrite it, redraw its picture, or hear it read aloud.</p>
+    <div class="pages" id="pages"></div>
+  </section>
+
+  <section class="card hidden" id="exportCard">
+    <div class="tape"></div>
+    <h2>4 · Print it, post it</h2>
+    <div class="exports">
+      <button class="btn" id="zineBtn">🖨 Zine PDF (print &amp; fold)</button>
+      <button class="btn ghost" id="readPdfBtn">📖 Reading PDF</button>
+      <button class="btn" id="story916Btn">📱 Pages as 9:16 images</button>
+      <button class="btn ghost" id="feed34Btn">▦ Pages as 3:4 images</button>
+    </div>
+    <p class="hint">Zine: print double-sided on letter paper, flip on the short edge, stack, fold in half, staple the spine.<br>
+    9:16 fits Instagram Stories and Reels full screen. Feed posts and carousels top out at 3:4, so use that size for a swipe-through post.</p>
+  </section>
+
+  <section class="card">
+    <div class="tape"></div>
+    <h2>The shelf</h2>
+    <div id="shelf"><div class="hint">Chapbooks you make are saved here on this device.</div></div>
+  </section>
+</div>
+
+<div id="toast"></div>
+<div id="modal" class="hidden"><div class="box" id="modalBox"></div></div>
+
+<script>
+"use strict";
+// =====================================================================
+//  Small helpers
+// =====================================================================
+const $ = (id) => document.getElementById(id);
+let toastTimer = null;
+function toast(msg, isErr) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "show" + (isErr ? " err" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = ""), isErr ? 6000 : 3000);
+}
+function setStatus(msg, frac) {
+  $("status").textContent = msg;
+  if (frac != null) $("bar").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%";
+}
+function esc(s) { return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function hashStr(s) { let h = 2166136261; s = String(s || ""); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function pick(rng, arr) { return arr[Math.floor(rng() * arr.length)]; }
+function titleCase(s) { return s.replace(/\b([a-z])/g, (m) => m.toUpperCase()); }
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+// =====================================================================
+//  Premises (beatnik)
+// =====================================================================
+const PREMISES = [
+  "A poet hitchhikes across the country with nothing but a typewriter and a half-eaten sandwich.",
+  "A jazz trumpeter plays a note so long the whole diner forgets what year it is.",
+  "A subway car full of strangers all start talking at once, and it turns out they're finishing each other's sentences.",
+  "A beat poet steals a Cadillac to drive nowhere in particular, fast.",
+  "A coffeehouse open-mic night where every poem comes true the moment it's read aloud.",
+  "A cross-country bus breaks down at 3am and the passengers build a bonfire out of paperback novels.",
+  "A saxophone left in a pawn shop window starts playing itself at midnight.",
+  "Two strangers share a cigarette on a fire escape and decide to run away together by sunrise.",
+  "A mimeograph machine in a basement apartment prints poems nobody wrote.",
+  "A road trip to nowhere ends at the edge of the continent, staring at the ocean, out of gas and out of words.",
+  "A neon sign outside an all-night diner spells out a different word every time someone looks away.",
+  "A junk-shop record player only plays songs that haven't been written yet.",
+  "A poet trades his shoes for a stranger's secret and walks the rest of the way barefoot.",
+  "A rented room above a jazz club fills with smoke that rearranges itself into old telegrams.",
+  "A hitchhiker collects other people's discarded grocery lists like they're sacred texts.",
+  "One long winter night in Ottawa: the canal frozen, the diners open, the poets thawing out over coffee.",
+];
+
+// =====================================================================
+//  Settings (localStorage, only if "remember" is ticked)
+// =====================================================================
+const SETTINGS_KEY = "bcs_settings_v1";
+function readSettings() { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || "null"); } catch { return null; } }
+function collectSettings() {
+  return {
+    engine: document.querySelector("input[name=engine]:checked").value,
+    model: $("model").value, cloudKey: $("cloudKey").value.trim(), critic: +$("critic").value,
+    useFlux: $("useFlux").checked, workerUrl: $("workerUrl").value.trim(), workerSecret: $("workerSecret").value.trim(),
+    style: document.querySelector("input[name=style]:checked").value, poet: $("poet").value.trim(),
+  };
+}
+function saveSettingsMaybe() {
+  try {
+    if ($("remember").checked) localStorage.setItem(SETTINGS_KEY, JSON.stringify(collectSettings()));
+    else localStorage.removeItem(SETTINGS_KEY);
+  } catch {}
+}
+function applySettings(s) {
+  if (!s) return;
+  const e = document.querySelector(`input[name=engine][value=${s.engine}]`); if (e) e.checked = true;
+  const st = document.querySelector(`input[name=style][value=${s.style}]`); if (st) st.checked = true;
+  $("model").value = s.model || "standard"; $("cloudKey").value = s.cloudKey || ""; $("critic").value = String(s.critic ?? 1);
+  $("useFlux").checked = !!s.useFlux; $("workerUrl").value = s.workerUrl || ""; $("workerSecret").value = s.workerSecret || "";
+  $("poet").value = s.poet || ""; $("remember").checked = true;
+}
+function syncEngineUI() {
+  const v = document.querySelector("input[name=engine]:checked").value;
+  $("browserOpts").classList.toggle("hidden", v !== "browser");
+  $("cloudOpts").classList.toggle("hidden", v !== "cloud");
+}
+
+// =====================================================================
+//  IndexedDB shelf
+// =====================================================================
+let dbP = null;
+function db() {
+  if (!dbP) dbP = new Promise((res, rej) => {
+    const r = indexedDB.open("beatnik-chapbooks", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("books", { keyPath: "id" });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+async function dbPut(book) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction("books", "readwrite"); tx.objectStore("books").put(book); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function dbAll() { const d = await db(); return new Promise((res, rej) => { const r = d.transaction("books").objectStore("books").getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); }); }
+async function dbDel(id) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction("books", "readwrite"); tx.objectStore("books").delete(id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+async function saveBook(book) { try { book.updatedAt = Date.now(); await dbPut(book); refreshShelf(); } catch (e) { toast("Couldn't save to this device: " + (e.message || e), true); } }
+
+// =====================================================================
+//  ENGINE 1: AI in the browser (WebLLM, WebGPU)
+// =====================================================================
+const WEBLLM_URL = "https://esm.run/@mlc-ai/web-llm@0.2.89";
+const MODEL_IDS = { small: "Qwen2.5-0.5B-Instruct", standard: "Qwen2.5-1.5B-Instruct" };
+let webllm = null, mlc = null, mlcModel = "";
+async function ensureBrowserAI(modelKey) {
+  if (!("gpu" in navigator)) throw new Error("NO_WEBGPU");
+  const adapter = await navigator.gpu.requestAdapter().catch(() => null);
+  if (!adapter) throw new Error("NO_WEBGPU");
+  const quant = adapter.features && adapter.features.has("shader-f16") ? "q4f16_1" : "q4f32_1";
+  const id = `${MODEL_IDS[modelKey] || MODEL_IDS.standard}-${quant}-MLC`;
+  if (mlc && mlcModel === id) return;
+  setStatus("Loading the in-browser AI library…", 0.02);
+  if (!webllm) webllm = await import(WEBLLM_URL);
+  if (mlc) { try { await mlc.unload(); } catch {} mlc = null; }
+  mlc = await webllm.CreateMLCEngine(id, {
+    initProgressCallback: (r) => setStatus("Model: " + (r.text || "loading…") + "\n(first time only; after this it loads from your device)", r.progress || 0),
+  });
+  mlcModel = id;
+}
+async function askBrowser(system, user, opts) {
+  const req = {
+    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    temperature: opts.json ? 0.3 : 0.95, top_p: 0.95, max_tokens: opts.max || 500,
+  };
+  if (opts.json) req.response_format = { type: "json_object" };
+  const r = await mlc.chat.completions.create(req);
+  return ((r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || "").trim();
+}
+
+// =====================================================================
+//  ENGINE 2: Gemini free tier, or your Worker (same contract as The Loom)
+// =====================================================================
+const GEMINI_MODELS = { quality: ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"], volume: ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-flash-latest"] };
+async function askCloud(key, system, user, opts) {
+  const v = String(key || "").trim();
+  if (!v) throw new Error("Paste a Gemini key or your Worker URL in step 2.");
+  if (/^https?:\/\//i.test(v)) {
+    const res = await fetch(v.replace(/\/+$/, "") + "/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ system, prompt: user, maxTokens: opts.max || 600, json: !!opts.json, prefer: opts.prefer || "quality" }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.error) throw new Error("Worker: " + ((data.error && data.error.message) || data.error || "HTTP " + res.status));
+    return String(data.text || "").trim();
+  }
+  const tried = [];
+  for (const model of GEMINI_MODELS[opts.prefer === "volume" ? "volume" : "quality"]) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(v)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }],
+          generationConfig: { maxOutputTokens: Math.max((opts.max || 600) * 2, 2048), temperature: opts.json ? 0.4 : 0.95, ...(opts.json ? { responseMimeType: "application/json" } : {}) } }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${(data.error && data.error.message) || ""}`);
+      const text = ((data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || []).filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
+      if (!text) throw new Error("empty reply");
+      return text;
+    } catch (e) { tried.push(`${model}: ${String(e.message || e).slice(0, 100)}`); }
+  }
+  throw new Error("Gemini: " + tried.join(" | "));
+}
+
+// One door for both AI engines
+async function ask(cfg, system, user, opts = {}) {
+  const out = cfg.engine === "browser" ? await askBrowser(system, user, opts) : await askCloud(cfg.cloudKey, system, user, opts);
+  return out.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+}
+function parseJSON(raw) {
+  try {
+    let s = String(raw).replace(/^```[a-z]*\n?/i, "").replace(/```$/i, "").trim();
+    const a = s.indexOf("{"), b = s.lastIndexOf("}");
+    if (a >= 0 && b > a) s = s.slice(a, b + 1);
+    return JSON.parse(s);
+  } catch { return null; }
+}
+
+// =====================================================================
+//  ENGINE 3: the Cut-up machine (no AI at all)
+//  Word banks are original to this app.
+// =====================================================================
+const CUT = {
+  noun: ["jukebox","neon","saxophone","Greyhound","fire escape","coffee cup","typewriter","midnight","freight train","cigarette","moon","subway","pawnshop","bongo","harbor","motel sign","streetlight","Cadillac","diner","radio","alley cat","rain","highway","paperback","ashtray","trumpet","rooftop","boxcar","tenement","hubcap","nickel","dawn","angel","hitchhiker","waitress","prophet","comet","bus station","cathedral","doughnut","telegram","porch light","river","snowbank","mimeograph"],
+  adj: ["electric","holy","busted","lonesome","howling","sweet","crazy","golden","rusted","burning","cool","naked","shivering","neon","ragged","endless","radioactive","smoky","blue","gone","wild","broken","glorious","sleepless","secondhand","jittery","starving","enormous"],
+  verb: ["howls","swings","burns","dreams","shudders","blows","hitchhikes","sings","rattles","whispers","dances","rides","stammers","prays","laughs","hums","drifts","explodes","shimmers","hollers","sways"],
+  base: ["howl","swing","burn","dream","ride","sing","drift","pray","laugh","hum","holler","shiver","wander","blow"],
+  ing: ["howling","swinging","burning","dreaming","riding","singing","drifting","praying","laughing","humming","hollering","shivering","wandering","blowing"],
+  place: ["in the back booth of forever","down on Second Avenue","across the Nebraska night","under the bridge of everything","on the last bus to nowhere","in a coldwater flat","at the edge of the continent","behind the all-night diner","inside the jukebox heart","on the roof of the world","between two cigarettes","in the rain of '59","at the bottom of a coffee cup","past the last gas station","on a fire escape over the city","in the pawnshop window of my soul"],
+  shout: ["YES","GO","DIG IT","HOLY","NOW","MAN","BLOW","WAIL","AMEN","LISTEN"],
+};
+const pl = (x) => (/s$/i.test(x) ? x : x + "s");
+const CUT_TEMPLATES = [
+  (r, w) => `the ${pick(r, CUT.adj)} ${w()} ${pick(r, CUT.verb)} ${pick(r, CUT.place)}`,
+  (r, w) => `O ${w()}! O ${pick(r, CUT.adj)} ${w()}! ${pick(r, CUT.shout)}!`,
+  (r, w) => `and I ${pick(r, CUT.base)} with the ${w()} ${pick(r, CUT.place)}`,
+  (r, w) => `${pick(r, CUT.shout)}, the ${w()} is ${pick(r, CUT.adj)} tonight`,
+  (r, w) => `${pl(w())} and ${pl(w())} and ${pick(r, CUT.adj)} ${pl(w())}`,
+  (r, w) => `I saw the ${w()} ${pick(r, CUT.ing)} ${pick(r, CUT.place)}`,
+  (r, w) => `nobody ${pick(r, CUT.verb)} like a ${pick(r, CUT.adj)} ${w()} at four in the morning`,
+  (r, w) => `my ${w()}, my ${w()}, my ${pick(r, CUT.adj)} ${w()}`,
+  (r, w) => `${pick(r, CUT.ing)} ${pick(r, CUT.place)}, ${pick(r, CUT.ing)}, ${pick(r, CUT.ing)}`,
+  (r, w) => `the whole ${pick(r, CUT.adj)} ${w()} ${pick(r, CUT.verb)} and nobody asks why`,
+];
+const STOP = new Set("the a an and or but of in on at to for with from into over under that this these those there their they them then than when what where who whom which while your yours have has had been being were was are is it its his her him she he you our out about after before every some just like more most very only also into onto upon".split(" "));
+function themeWords(text) {
+  return [...new Set(String(text || "").toLowerCase().replace(/[^a-z' -]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)))];
+}
+function cutupPoem(book, index, salt) {
+  const r = mulberry32(hashStr(book.theme + book.title + index + (salt || "")) ^ Date.now());
+  const tw = themeWords(book.theme);
+  const w = () => (tw.length && r() < 0.35 ? pick(r, tw) : pick(r, CUT.noun));
+  const src = String(book.cutsrc || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const fragment = () => { const n = 2 + Math.floor(r() * 4); const at = Math.floor(r() * Math.max(1, src.length - n)); return src.slice(at, at + n).join(" ").replace(/[.,;:!?"]+$/g, ""); };
+  const nLines = 9 + Math.floor(r() * 6);
+  const lines = [];
+  for (let i = 0; i < nLines; i++) {
+    if (src.length > 8 && r() < 0.55) {
+      const parts = [fragment(), r() < 0.5 ? pick(r, CUT.place) : fragment()];
+      if (r() < 0.3) parts.push(pick(r, CUT.shout) + "!");
+      lines.push(parts.join(" "));
+    } else lines.push(pick(r, CUT_TEMPLATES)(r, w));
+    if (r() < 0.12) lines.push("");
+  }
+  const first = lines.find((l) => l.trim()) || "untitled";
+  const words = first.replace(/[^A-Za-z' ]/g, "").split(" ").filter((x) => x.length > 2);
+  const title = titleCase(words.slice(-3).join(" ").toLowerCase()) || "Untitled";
+  const fixed = lines.map((l) => l.replace(/\b([Aa]) ([aeiou])/g, "$1n $2").replace(/\s+(a|an|the|and|with|of|to|in|on)$/i, ""));
+  return { title, text: fixed.join("\n").replace(/\n{3,}/g, "\n\n").trim() };
+}
+function cutupTitle(book) {
+  const r = mulberry32(hashStr(book.theme) ^ Date.now());
+  const tw = themeWords(book.theme);
+  const n = tw.length && r() < 0.6 ? pick(r, tw) : pick(r, CUT.noun);
+  return titleCase(pick(r, [`${pick(r, CUT.adj)} ${n} blues`, `howls from the ${n}`, `${n} & other ${pick(r, CUT.adj)} hymns`, `poems for a ${pick(r, CUT.adj)} ${n}`, `the ${n} sutras`]));
+}
+
+// =====================================================================
+//  The Poet, the Critic, the Illustrator
+//  Sample lines below are original to this app (style guides, not quotes).
+// =====================================================================
+const POET_SYSTEM = `You write ORIGINAL beat-generation poems in the spirit of 1950s coffeehouse poets.
+Style: long breathless lines, jazz rhythm, surreal city and highway images, direct address ("you", "O ..."), 1950s slang (dig, cat, cool, mad), an occasional CAPITALIZED word for emphasis. Concrete and strange, never polite, no rhyming couplets, no clichés like "heart of gold".
+Example lines of the voice (do not copy them):
+the jukebox coughed up a whole river of trumpets and we swam home through it
+O busted neon, O holy diner coffee at four in the morning, you are the only church still OPEN
+Write 8 to 14 lines. Format exactly:
+TITLE: <a short title>
+<the poem>
+Nothing else.`;
+const CRITIC_SYSTEM = `You are a strict editor of beat poetry. Score the poem from 1 to 10 on: wildness (surprising, alive images), cadence (jazz rhythm read aloud), voice (urgent, irreverent, truly beat), imagery (concrete details). 8 or more is rare.
+Give ONE specific, actionable note for the next draft.
+Reply with JSON only: {"wildness":n,"cadence":n,"voice":n,"imagery":n,"note":"..."}`;
+const MOTIF_NAMES = ["moon","sun","star","saxophone","trumpet","coffee","typewriter","car","bus","train","skyline","road","waves","streetlamp","cigarette","record","bottle","cat","bird","palm","bongo","eye","figure","shoe","fire escape"];
+const ART_SYSTEM = `You choose drawings to illustrate a poem. Use ONLY these subjects: ${MOTIF_NAMES.join(", ")}.
+Pick one main subject (the poem's central image), up to 3 extra small subjects, and a mood from: night, dawn, smoke, rain, neon.
+Reply with JSON only: {"main":"...","extras":["..."],"mood":"..."}`;
+
+function cleanPoem(raw) {
+  let s = String(raw || "").replace(/\*\*/g, "").replace(/^```[a-z]*\n?|```$/gim, "").trim();
+  let title = "";
+  const m = s.match(/^\s*#*\s*title\s*[:\-]\s*(.+)$/im);
+  if (m) { title = m[1].trim(); s = s.replace(m[0], "").trim(); }
+  s = s.replace(/^["“]|["”]$/g, "").replace(/^#+\s*/gm, "").trim();
+  let lines = s.split("\n").map((l) => l.replace(/\s+$/, ""));
+  while (lines.length && !lines[0].trim()) lines.shift();
+  if (!title && lines.length > 1 && lines[0].length < 40 && !lines[1].trim()) { title = lines.shift(); lines.shift(); }
+  lines = lines.filter((l, i, a) => !(l === "" && a[i - 1] === "")).slice(0, 18);
+  if (!title) title = titleCase((lines[0] || "untitled").split(/\s+/).slice(0, 4).join(" ").replace(/[^A-Za-z' ]/g, "").toLowerCase());
+  title = title.replace(/^["“']|["”']$/g, "").slice(0, 60);
+  return { title, text: lines.join("\n").trim() };
+}
+
+async function writePoemAI(cfg, book, index, logEl) {
+  const others = book.poems.filter((_, i) => i !== index).map((p) => `"${p.title}": ${p.text.split("\n")[0]}`).join("\n");
+  const base = `Chapbook title: ${book.title}\nWhat the chapbook is about: ${book.theme}\nThis is poem ${index + 1} of ${book.count}.${others ? "\nOther poems already in the book (take a fresh angle, don't repeat their images):\n" + others : ""}${index === book.count - 1 ? "\nThis is the LAST poem: make it a closing poem that lands." : ""}`;
+  const rounds = [];
+  let draft = cleanPoem(await ask(cfg, POET_SYSTEM, base + "\n\nWrite the poem.", { max: 450 }));
+  rounds.push({ draft: draft.title + "\n" + draft.text });
+  showLogPoem(logEl, draft, rounds);
+  for (let r = 0; r < cfg.critic; r++) {
+    if (stopFlag) break;
+    setStatus(`Poem ${index + 1}: the Critic is reading (round ${r + 1} of ${cfg.critic})…`);
+    const c = parseJSON(await ask(cfg, CRITIC_SYSTEM, `Poem:\nTITLE: ${draft.title}\n${draft.text}`, { json: true, max: 200, prefer: "volume" }));
+    const nums = c ? Object.values(c).filter((v) => typeof v === "number") : [];
+    const avg = nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+    rounds[rounds.length - 1].scores = c || { note: "(the Critic mumbled something unreadable)" };
+    rounds[rounds.length - 1].avg = avg;
+    showLogPoem(logEl, draft, rounds);
+    if (!c || !c.note || avg >= 8) break;
+    setStatus(`Poem ${index + 1}: the Poet is revising…`);
+    draft = cleanPoem(await ask(cfg, POET_SYSTEM, `${base}\n\nYour previous draft:\nTITLE: ${draft.title}\n${draft.text}\n\nEditor's note to act on: ${c.note}\n\nRewrite the poem, changing it substantially in response.`, { max: 450 }));
+    rounds.push({ draft: draft.title + "\n" + draft.text });
+    showLogPoem(logEl, draft, rounds);
+  }
+  return { ...draft, rounds };
+}
+
+async function chooseMotifsAI(cfg, poem) {
+  try {
+    const j = parseJSON(await ask(cfg, ART_SYSTEM, `Poem "${poem.title}":\n${poem.text}`, { json: true, max: 120, prefer: "volume" }));
+    if (!j) return null;
+    const ok = (m) => MOTIF_NAMES.includes(String(m || "").toLowerCase().trim());
+    const main = ok(j.main) ? j.main.toLowerCase().trim() : null;
+    if (!main) return null;
+    const extras = (Array.isArray(j.extras) ? j.extras : []).map((m) => String(m).toLowerCase().trim()).filter((m) => ok(m) && m !== main).slice(0, 3);
+    const mood = ["night", "dawn", "smoke", "rain", "neon"].includes(j.mood) ? j.mood : null;
+    return { main, extras, mood };
+  } catch { return null; }
+}
+
+// =====================================================================
+//  FLUX through your Worker (optional)
+// =====================================================================
+const NO_TEXT_RULE = " Absolutely no text, words, letters, or numbers anywhere in the image; render any sign or paper blank.";
+const FLUX_STYLE = {
+  pencil: "Loose scratchy graphite pencil sketch on aged notebook paper, coffee-ring stains, torn blank paper scraps scotch-taped at odd angles, sepia and warm brown tones, 1950s beatnik DIY zine illustration",
+  linocut: "Bold black-and-cream linocut block print, carved white gouge lines, rough ink texture, a single red accent, 1950s beat poetry chapbook illustration",
+  collage: "Mixed media collage: torn kraft paper, scraps of blank newsprint and halftone dot patterns, cut-out paper shapes, bold paint brushstrokes, masking tape and staples, 1950s beat zine aesthetic",
+  mimeo: "Faded purple mimeograph print on cheap paper, slightly misregistered ink lines, toner speckles, 1950s underground poetry zine drawing",
+};
+async function fluxImage(cfg, poem, style, motifs) {
+  const prompt = `${FLUX_STYLE[style]}. Main subject: ${motifs.main}${motifs.extras.length ? ", with " + motifs.extras.join(", ") : ""}. Mood: ${motifs.mood}. Scene suggested by the line: "${(poem.text.split("\n").find((l) => l.trim()) || "").slice(0, 140)}".` + NO_TEXT_RULE;
+  const res = await fetch(cfg.workerUrl, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.workerSecret}` }, body: JSON.stringify({ prompt }) });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || !data.image) throw new Error((data && data.error) || "Worker error " + res.status);
+  return `data:image/jpeg;base64,${data.image}`;
+}
+
+// =====================================================================
+//  PROCEDURAL INK ART
+//  Motifs are drawn in a -1..1 box. Primitives:
+//   ["p", [x,y,...], closed]   polyline      ["e", cx,cy,rx,ry]   ellipse
+//   ["f", [x,y,...]]           filled shape  ["fe", cx,cy,rx,ry]  filled ellipse
+// =====================================================================
+function rays(n, r0, r1) { const o = []; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; o.push(["p", [Math.cos(a) * r0, Math.sin(a) * r0, Math.cos(a) * r1, Math.sin(a) * r1]]); } return o; }
+function wave(y, amp, n, x0 = -1, x1 = 1) { const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(x0 + (x1 - x0) * t, y + Math.sin(t * Math.PI * n) * amp); } return pts; }
+function starPts(cx, cy, r) { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5; const rr = i % 2 ? r * 0.42 : r; p.push(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); } return p; }
+const MOTIFS = {
+  moon: (r) => [["fe", 0, 0, 0.8, 0.8], ["e", -0.25, -0.2, 0.16, 0.13], ["e", 0.3, 0.25, 0.11, 0.1], ["e", 0.12, -0.45, 0.08, 0.07], ["e", -0.35, 0.35, 0.07, 0.06]],
+  sun: (r) => [["fe", 0, 0, 0.45, 0.45], ...rays(14, 0.58, 0.95)],
+  star: (r) => [["f", starPts(0, 0, 0.8)], ["f", starPts(0.75, -0.7, 0.16)], ["f", starPts(-0.8, 0.6, 0.12)], ["f", starPts(-0.7, -0.75, 0.09)]],
+  saxophone: (r) => [["f", [-0.12, -0.75, -0.12, 0.4, 0, 0.72, 0.32, 0.78, 0.5, 0.5, 0.55, 0.12, 0.33, 0.12, 0.3, 0.42, 0.2, 0.52, 0.1, 0.42, 0.1, -0.75]], ["p", [-0.12, -0.75, -0.3, -0.92, -0.42, -0.9]], ["e", 0.44, 0.12, 0.13, 0.05], ["e", 0, -0.45, 0.05, 0.05], ["e", 0, -0.22, 0.05, 0.05], ["e", 0, 0.01, 0.05, 0.05], ["e", 0.02, 0.24, 0.05, 0.05]],
+  trumpet: (r) => [["p", [-0.95, -0.05, 0.35, -0.05]], ["p", [-0.95, 0.05, 0.35, 0.05]], ["f", [0.35, -0.05, 0.95, -0.35, 0.95, 0.35, 0.35, 0.05]], ["p", [-0.6, 0.05, -0.6, 0.35, 0.1, 0.35, 0.1, 0.05]], ["e", -0.3, -0.18, 0.05, 0.05], ["e", -0.15, -0.18, 0.05, 0.05], ["e", 0, -0.18, 0.05, 0.05], ["p", [-0.3, -0.13, -0.3, -0.05]], ["p", [-0.15, -0.13, -0.15, -0.05]], ["p", [0, -0.13, 0, -0.05]]],
+  coffee: (r) => [["p", [-0.6, -0.15, -0.5, 0.6, 0.5, 0.6, 0.6, -0.15]], ["e", 0, -0.15, 0.6, 0.12], ["fe", 0, -0.15, 0.5, 0.08], ["p", [0.58, 0.02, 0.86, 0.02, 0.86, 0.36, 0.53, 0.42]], ["e", 0, 0.66, 0.92, 0.15], ["p", [-0.25, -0.35, -0.12, -0.55, -0.27, -0.75, -0.15, -0.98]], ["p", [0.1, -0.35, 0.22, -0.55, 0.07, -0.75, 0.19, -0.98]]],
+  typewriter: (r) => { const o = [["f", [-0.92, 0.2, -0.82, 0.82, 0.82, 0.82, 0.92, 0.2]], ["p", [-0.7, 0.2, -0.6, -0.1, 0.6, -0.1, 0.7, 0.2]], ["p", [-0.98, -0.12, 0.98, -0.12, 0.98, -0.3, -0.98, -0.3], true], ["p", [-0.42, -0.3, -0.38, -1, 0.38, -1, 0.42, -0.3], true]]; for (const y of [0.36, 0.5, 0.64]) for (let x = -0.6; x <= 0.61; x += 0.15) o.push(["e", x, y, 0.05, 0.04]); return o; },
+  car: (r) => [["f", [-1, 0.3, -0.97, 0, -0.5, -0.06, -0.3, -0.36, 0.3, -0.36, 0.52, -0.06, 0.95, -0.12, 1, 0.06, 1, 0.3]], ["p", [-0.24, -0.06, -0.14, -0.28, 0.24, -0.28, 0.36, -0.06], true], ["p", [0.78, -0.1, 0.99, -0.32, 0.97, 0.0]], ["fe", -0.55, 0.32, 0.18, 0.18], ["fe", 0.6, 0.32, 0.18, 0.18], ["e", -0.55, 0.32, 0.07, 0.07], ["e", 0.6, 0.32, 0.07, 0.07]],
+  bus: (r) => { const o = [["p", [-1, -0.42, 0.95, -0.42, 1, -0.2, 1, 0.35, -1, 0.35], true], ["p", [-1, 0.08, 1, 0.08]], ["fe", -0.6, 0.38, 0.14, 0.14], ["fe", 0.6, 0.38, 0.14, 0.14]]; for (let x = -0.9; x < 0.7; x += 0.28) o.push(["p", [x, -0.32, x + 0.22, -0.32, x + 0.22, -0.05, x, -0.05], true]); o.push(["f", [0.78, -0.32, 0.95, -0.32, 0.97, -0.05, 0.78, -0.05]]); return o; },
+  train: (r) => [["f", [-0.9, -0.15, 0.3, -0.15, 0.3, 0.35, -0.9, 0.35]], ["p", [0.3, -0.55, 0.85, -0.55, 0.85, 0.35, 0.3, 0.35], true], ["p", [0.42, -0.45, 0.72, -0.45, 0.72, -0.15, 0.42, -0.15], true], ["p", [-0.7, -0.15, -0.7, -0.5, -0.5, -0.5, -0.5, -0.15]], ["e", -0.45, -0.72, 0.14, 0.1], ["e", -0.2, -0.88, 0.18, 0.11], ["e", 0.15, -0.95, 0.2, 0.09], ["fe", -0.6, 0.45, 0.16, 0.16], ["fe", -0.15, 0.45, 0.16, 0.16], ["fe", 0.55, 0.45, 0.16, 0.16], ["p", [-1, 0.62, 1, 0.62]]],
+  skyline: (r) => { const o = []; let x = -1; while (x < 1) { const w = 0.12 + r() * 0.22, h = 0.3 + r() * 1.2; o.push(["f", [x, 1, x, 1 - h, x + w, 1 - h, x + w, 1]]); if (r() < 0.4) o.push(["p", [x + w / 2, 1 - h, x + w / 2, 1 - h - 0.15]]); x += w + 0.02; } return o; },
+  road: (r) => { const o = [["p", [-1, 1, -0.05, 0.05]], ["p", [1, 1, 0.05, 0.05]], ["p", [-1, 0.05, 1, 0.05]]]; for (let i = 0; i < 5; i++) { const t0 = 0.1 + i * 0.19, t1 = t0 + 0.09; o.push(["p", [0, 0.05 + t0 * 0.95, 0, 0.05 + t1 * 0.95]]); } o.push(["p", [-0.7, 0.05, -0.7, -0.25, -0.55, -0.25]]); return o; },
+  waves: (r) => [["p", wave(-0.1, 0.08, 6)], ["p", wave(0.15, 0.1, 5)], ["p", wave(0.42, 0.12, 4)], ["p", wave(0.72, 0.14, 3)], ["p", [-1, -0.3, 1, -0.3]]],
+  streetlamp: (r) => [["p", [0, 1, 0, -0.62]], ["p", [-0.12, 1, 0.12, 1]], ["p", [0, -0.62, 0.3, -0.82, 0.45, -0.78]], ["f", [0.33, -0.78, 0.58, -0.78, 0.52, -0.62, 0.39, -0.62]], ["p", [0.4, -0.55, 0.1, 0.4]], ["p", [0.5, -0.55, 0.8, 0.4]]],
+  cigarette: (r) => [["p", [-0.8, 0.12, 0.6, 0.12, 0.6, 0.28, -0.8, 0.28], true], ["f", [0.36, 0.12, 0.6, 0.12, 0.6, 0.28, 0.36, 0.28]], ["fe", -0.82, 0.2, 0.04, 0.08], ["p", [-0.84, 0.05, -0.72, -0.2, -0.9, -0.45, -0.7, -0.7, -0.85, -0.95]], ["p", [-0.78, 0.02, -0.58, -0.3, -0.66, -0.6, -0.48, -0.85]]],
+  record: (r) => [["fe", 0, 0, 0.92, 0.92], ["e", 0, 0, 0.75, 0.75], ["e", 0, 0, 0.6, 0.6], ["e", 0, 0, 0.47, 0.47], ["e", 0, 0, 0.3, 0.3], ["e", 0, 0, 0.05, 0.05]],
+  bottle: (r) => [["f", [-0.12, -0.95, 0.12, -0.95, 0.12, -0.5, 0.35, -0.25, 0.35, 0.9, -0.35, 0.9, -0.35, -0.25, -0.12, -0.5]], ["p", [-0.25, 0.05, 0.25, 0.05, 0.25, 0.5, -0.25, 0.5], true]],
+  cat: (r) => [["f", [-0.35, 0.9, -0.45, 0.4, -0.3, 0.0, -0.25, -0.35, -0.38, -0.75, -0.2, -0.55, 0.0, -0.58, 0.2, -0.55, 0.38, -0.75, 0.25, -0.35, 0.3, 0.0, 0.45, 0.4, 0.35, 0.9]], ["p", [0.35, 0.85, 0.75, 0.8, 0.85, 0.5, 0.7, 0.3]], ["e", -0.1, -0.35, 0.04, 0.05], ["e", 0.1, -0.35, 0.04, 0.05]],
+  bird: (r) => [["f", [-1, -0.2, -0.45, -0.35, -0.1, -0.05, 0.05, -0.6, 0.45, -0.85, 0.25, -0.2, 0.6, -0.05, 0.9, 0.0, 0.6, 0.12, 0.2, 0.2, -0.2, 0.15, -0.5, -0.1]]],
+  palm: (r) => [["p", [0.0, 1, 0.08, 0.4, 0.05, -0.2, -0.05, -0.55]], ["p", [0.08, 1, 0.16, 0.4, 0.13, -0.2, 0.03, -0.55]], ["f", [0, -0.55, -0.5, -0.75, -0.9, -0.5, -0.45, -0.6]], ["f", [0, -0.55, 0.5, -0.8, 0.9, -0.55, 0.45, -0.62]], ["f", [0, -0.55, -0.2, -0.95, -0.55, -1, -0.2, -0.8]], ["f", [0, -0.55, 0.3, -0.98, 0.6, -0.95, 0.25, -0.8]]],
+  bongo: (r) => [["e", -0.42, -0.3, 0.32, 0.1], ["f", [-0.74, -0.3, -0.58, 0.6, -0.26, 0.6, -0.1, -0.3]], ["e", 0.38, -0.2, 0.4, 0.12], ["f", [-0.02, -0.2, 0.15, 0.7, 0.61, 0.7, 0.78, -0.2]], ["p", [-0.1, 0.1, 0.05, 0.1]]],
+  eye: (r) => [["p", [-1, 0, -0.5, -0.45, 0.5, -0.45, 1, 0, 0.5, 0.45, -0.5, 0.45], true], ["e", 0, 0, 0.36, 0.36], ["fe", 0, 0, 0.17, 0.17], ...[-0.6, -0.3, 0, 0.3, 0.6].map((x) => ["p", [x, -0.42 + Math.abs(x) * 0.1, x * 1.2, -0.68]])],
+  figure: (r) => [["fe", 0, -0.62, 0.16, 0.18], ["f", [-0.32, -0.8, 0.32, -0.8, 0.22, -0.74, -0.22, -0.74]], ["f", [-0.16, -0.78, 0.16, -0.78, 0.12, -0.95, -0.12, -0.95]], ["f", [-0.2, -0.42, 0.2, -0.42, 0.34, 0.45, 0.12, 0.45, 0.1, 0.95, -0.02, 0.95, -0.06, 0.45, -0.34, 0.45]], ["p", [0.12, 0.45, 0.25, 0.95]]],
+  shoe: (r) => [["f", [-0.9, 0.35, -0.9, -0.1, -0.5, -0.25, -0.35, -0.55, 0.05, -0.55, 0.15, -0.15, 0.7, 0.0, 0.92, 0.2, 0.92, 0.35]], ["p", [-0.9, 0.45, 0.92, 0.45]], ["p", [-0.3, -0.42, 0.0, -0.3]], ["p", [-0.32, -0.32, -0.02, -0.2]]],
+  "fire escape": (r) => { const o = []; for (let i = 0; i < 3; i++) { const y = -0.8 + i * 0.6; o.push(["p", [-0.9, y, 0.9, y]], ["p", [-0.9, y - 0.18, 0.9, y - 0.18]]); for (let x = -0.9; x <= 0.91; x += 0.3) o.push(["p", [x, y, x, y - 0.18]]); o.push(["p", i % 2 ? [-0.6, y, 0.2, y + 0.6] : [0.6, y, -0.2, y + 0.6]]); } return o; },
+};
+const MOTIF_WORDS = {
+  moon: ["moon", "lunar", "midnight", "night"], sun: ["sun", "dawn", "sunrise", "morning", "daylight"], star: ["star", "stars", "cosmos", "galaxy", "heaven", "comet"],
+  saxophone: ["sax", "saxophone", "jazz", "bebop", "horn"], trumpet: ["trumpet", "horn", "blow", "blowing", "note", "brass"],
+  coffee: ["coffee", "cup", "espresso", "café", "cafe", "diner", "coffeehouse"], typewriter: ["typewriter", "typing", "type", "keys", "poem", "page", "write", "mimeograph"],
+  car: ["car", "cadillac", "drive", "driving", "chevy", "hubcap", "wheel"], bus: ["bus", "greyhound", "station", "ticket"], train: ["train", "freight", "boxcar", "rail", "railroad", "subway", "locomotive"],
+  skyline: ["city", "street", "avenue", "buildings", "tower", "manhattan", "downtown", "tenement", "rooftop"], road: ["road", "highway", "route", "miles", "nowhere", "hitchhike", "hitchhiker", "hitchhikes"],
+  waves: ["ocean", "sea", "wave", "waves", "shore", "coast", "beach", "harbor", "river", "canal", "tide"], streetlamp: ["lamp", "streetlight", "light", "lamplight", "neon", "glow"],
+  cigarette: ["cigarette", "smoke", "smoking", "ash", "ashtray", "match"], record: ["record", "vinyl", "jukebox", "radio", "song", "music", "spin"],
+  bottle: ["wine", "bottle", "whiskey", "beer", "drink", "drunk", "gin"], cat: ["cat", "cats", "alley", "kitten"], bird: ["bird", "wing", "wings", "fly", "crow", "pigeon", "gull"],
+  palm: ["palm", "california", "desert", "mexico", "tropic"], bongo: ["drum", "drums", "bongo", "beat", "rhythm", "conga"], eye: ["eye", "eyes", "see", "vision", "stare", "look", "watch"],
+  figure: ["man", "woman", "poet", "stranger", "angel", "prophet", "waitress", "friend", "you"], shoe: ["shoe", "shoes", "feet", "barefoot", "walk", "walking", "boots"],
+  "fire escape": ["fire", "escape", "stairs", "ladder", "window", "roof"],
+};
+function chooseMotifsKeywords(poem, rng) {
+  const words = String(poem.title + " " + poem.text).toLowerCase().match(/[a-zé']+/g) || [];
+  const counts = {};
+  for (const [m, list] of Object.entries(MOTIF_WORDS)) counts[m] = words.reduce((a, w) => a + (list.includes(w) ? 1 : 0), 0);
+  const ranked = Object.entries(counts).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1] || rng() - 0.5).map(([m]) => m);
+  const fallback = ["saxophone", "coffee", "typewriter", "moon", "car", "streetlamp", "record", "cigarette"];
+  const main = ranked[0] || pick(rng, fallback);
+  const extras = ranked.slice(1, 4);
+  while (extras.length < 2) { const e = pick(rng, ["star", "moon", "bird", "cigarette", "coffee", "record", "eye"]); if (e !== main && !extras.includes(e)) extras.push(e); }
+  const mood = words.includes("rain") ? "rain" : words.some((w) => ["dawn", "sunrise", "morning"].includes(w)) ? "dawn" : words.includes("neon") ? "neon" : words.includes("smoke") ? "smoke" : "night";
+  return { main, extras, mood };
+}
+function motifsFor(poem) {
+  const rng = mulberry32(hashStr(poem.title + poem.text) + (poem.artSeed || 0));
+  const kw = chooseMotifsKeywords(poem, rng);
+  return poem.motifs && poem.motifs.main ? { ...kw, ...poem.motifs, mood: poem.motifs.mood || kw.mood } : kw;
+}
+
+const STYLES = {
+  pencil: { paper: "#efe6cf", ink: "#3b3631", accent: "#8b5a2b", cover: "#c9a876", label: "pencil sketches with coffee stains" },
+  linocut: { paper: "#efe7d2", ink: "#1d1a17", accent: "#b33a3a", cover: "#e9dfc6", label: "linocut-style block prints" },
+  mimeo: { paper: "#f2eee3", ink: "#4b3a8c", accent: "#4b3a8c", cover: "#d8d0ea", label: "purple mimeograph drawings" },
+  collage: { paper: "#efe6d2", ink: "#211c17", accent: "#c0392b", cover: "#d9c49a", label: "mixed media collages" },
+};
+
+function jitterPts(pts, rng, j) { const o = []; for (let i = 0; i < pts.length; i += 2) o.push(pts[i] + (rng() - 0.5) * j, pts[i + 1] + (rng() - 0.5) * j); return o; }
+function ellipsePts(cx, cy, rx, ry, n = 30) { const o = []; for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2; o.push(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry); } return o; }
+function tracePath(ctx, pts, s, closed) { ctx.beginPath(); ctx.moveTo(pts[0] * s, pts[1] * s); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i] * s, pts[i + 1] * s); if (closed) ctx.closePath(); }
+
+// Draws one motif centred at (cx,cy), size s (half-width in px), in the given style
+function drawMotif(ctx, name, cx, cy, s, angle, style, rng, u, fillColor) {
+  const fn = MOTIFS[name] || MOTIFS.moon;
+  const prims = fn(rng);
+  const S = STYLES[style];
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(angle);
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const j = 0.025;
+  const passes = style === "pencil" ? 2 : 1;
+  const lw = style === "linocut" ? Math.max(2, s * 0.035) : Math.max(1.2, s * 0.018);
+  const color = style === "linocut" ? S.paper : S.ink;
+  const layers = style === "mimeo" ? [{ dx: 2.2 * u, dy: 1.4 * u, a: 0.3 }, { dx: 0, dy: 0, a: 0.88 }] : [{ dx: 0, dy: 0, a: style === "pencil" ? 0.8 : 1 }];
+  if (style === "collage") {
+    // white cut-paper border with a drop shadow, like a shape scissored out and glued down
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.35)"; ctx.shadowBlur = 6 * u; ctx.shadowOffsetX = 3 * u; ctx.shadowOffsetY = 4 * u;
+    ctx.strokeStyle = "#f8f3e6"; ctx.fillStyle = "#f8f3e6"; ctx.lineWidth = lw * 7;
+    for (const p of prims) {
+      const kind = p[0];
+      const pts = kind === "e" || kind === "fe" ? ellipsePts(p[1], p[2], p[3], p[4]) : p[1];
+      tracePath(ctx, pts, s, kind !== "p" || !!p[2]); ctx.stroke();
+      if (kind !== "p") ctx.fill();
+    }
+    ctx.restore();
+  }
+  for (const L of layers) {
+    ctx.save(); ctx.translate(L.dx, L.dy); ctx.globalAlpha = L.a;
+    ctx.strokeStyle = color; ctx.fillStyle = style === "collage" ? fillColor || S.accent : color; ctx.lineWidth = style === "collage" ? lw * 1.3 : lw;
+    for (const p of prims) {
+      const kind = p[0];
+      const pts = kind === "e" || kind === "fe" ? ellipsePts(p[1], p[2], p[3], p[4]) : p[1];
+      const closed = kind === "p" ? !!p[2] : true;
+      if (kind === "f" || kind === "fe") {
+        if (style === "pencil") {
+          ctx.save(); tracePath(ctx, pts, s, true); ctx.clip();
+          ctx.lineWidth = lw * 0.6; ctx.beginPath();
+          for (let k = -2 * s; k < 2 * s; k += lw * 2.6) { ctx.moveTo(k - s, -s * 1.2); ctx.lineTo(k + s, s * 1.2); }
+          ctx.stroke(); ctx.restore();
+        } else {
+          tracePath(ctx, jitterPts(pts, rng, j * 0.5), s, true); ctx.fill();
+        }
+      }
+      for (let k = 0; k < passes; k++) { tracePath(ctx, jitterPts(pts, rng, j), s, closed); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ---- mixed media collage pieces (no lettering anywhere: "newsprint" is abstract grey bars)
+function tornPoly(cx, cy, rw, rh, rng) {
+  const pts = []; const n = 28;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const k = 1 + (rng() - 0.5) * 0.12;
+    pts.push(cx + Math.sign(Math.cos(a)) * Math.min(Math.abs(Math.cos(a)) * 1.5, 1) * rw * k, cy + Math.sign(Math.sin(a)) * Math.min(Math.abs(Math.sin(a)) * 1.5, 1) * rh * k);
+  }
+  return pts;
+}
+function polyPath(ctx, pts) { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.closePath(); }
+function drawScrap(ctx, kind, cx, cy, rw, rh, angle, rng, u) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
+  const pts = tornPoly(0, 0, rw, rh, rng);
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,0.28)"; ctx.shadowBlur = 5 * u; ctx.shadowOffsetX = 2 * u; ctx.shadowOffsetY = 3 * u;
+  const base = { kraft: "#c9a876", news: "#e6e0cf", teal: "#3f6b5e", red: "#b9443a", mustard: "#d4a537", blue: "#2e4a6b", halftone: "#efe8d6", cream: "#f4ecd8" }[kind];
+  ctx.fillStyle = base; polyPath(ctx, pts); ctx.fill(); ctx.restore();
+  ctx.save(); polyPath(ctx, pts); ctx.clip();
+  if (kind === "news") { ctx.fillStyle = "rgba(60,55,50,0.35)"; for (let y = -rh + 8 * u; y < rh; y += 7 * u) { let x = -rw + 6 * u; while (x < rw - 6 * u) { const L = (8 + rng() * 30) * u; ctx.fillRect(x, y, Math.min(L, rw - 6 * u - x), 2.2 * u); x += L + 3 * u; } } }
+  if (kind === "halftone") { ctx.fillStyle = "rgba(30,30,30,0.75)"; const g = 7 * u; for (let y = -rh; y < rh; y += g) for (let x = -rw; x < rw; x += g) { const r = g * 0.45 * ((x + rw) / (2 * rw)); if (r > 0.3) { ctx.beginPath(); ctx.arc(x + ((y / g) % 2 ? g / 2 : 0), y, r, 0, 6.28); ctx.fill(); } } }
+  if (kind === "kraft" || kind === "cream") { ctx.strokeStyle = "rgba(80,55,25,0.18)"; ctx.lineWidth = 0.7 * u; for (let i = 0; i < 30; i++) { const fx = (rng() - 0.5) * 2 * rw, fy = (rng() - 0.5) * 2 * rh; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + (rng() - 0.5) * 20 * u, fy + (rng() - 0.5) * 4 * u); ctx.stroke(); } }
+  ctx.restore();
+  // torn white fibre edge
+  ctx.strokeStyle = "rgba(250,246,235,0.8)"; ctx.lineWidth = 1.6 * u; polyPath(ctx, pts); ctx.stroke();
+  ctx.restore();
+}
+function drawPaintSwash(ctx, x0, y0, x1, y1, color, width, rng, u) {
+  ctx.save(); ctx.strokeStyle = color; ctx.lineCap = "round";
+  for (let k = 0; k < 7; k++) {
+    ctx.globalAlpha = 0.18 + rng() * 0.25; ctx.lineWidth = width * (0.3 + rng() * 0.5);
+    const off = (k - 3) * width * 0.12;
+    ctx.beginPath(); ctx.moveTo(x0, y0 + off); ctx.quadraticCurveTo((x0 + x1) / 2 + (rng() - 0.5) * width, (y0 + y1) / 2 + off + (rng() - 0.5) * width, x1, y1 + off); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawStampShape(ctx, cx, cy, sw, sh, angle, color, rng, u) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
+  ctx.shadowColor = "rgba(0,0,0,0.25)"; ctx.shadowBlur = 4 * u; ctx.shadowOffsetY = 2 * u;
+  ctx.fillStyle = "#f8f3e6"; ctx.fillRect(-sw / 2, -sh / 2, sw, sh);
+  ctx.shadowColor = "transparent";
+  ctx.fillStyle = "#f8f3e6"; const r = 2.4 * u;
+  for (let x = -sw / 2; x <= sw / 2; x += r * 2.6) { ctx.beginPath(); ctx.arc(x, -sh / 2, r, 0, 6.28); ctx.arc(x, sh / 2, r, 0, 6.28); ctx.fill(); }
+  ctx.fillStyle = color; ctx.fillRect(-sw / 2 + 5 * u, -sh / 2 + 5 * u, sw - 10 * u, sh - 10 * u);
+  ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = 1.5 * u; ctx.beginPath(); ctx.arc(0, 0, Math.min(sw, sh) * 0.22, 0, 6.28); ctx.stroke();
+  ctx.restore();
+}
+function drawStaple(ctx, x, y, angle, u) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+  ctx.strokeStyle = "#8d8d8d"; ctx.lineWidth = 2.2 * u; ctx.lineCap = "square";
+  ctx.beginPath(); ctx.moveTo(-9 * u, 0); ctx.lineTo(9 * u, 0); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = 0.8 * u; ctx.beginPath(); ctx.moveTo(-8 * u, -0.8 * u); ctx.lineTo(8 * u, -0.8 * u); ctx.stroke();
+  ctx.restore();
+}
+function drawCollageGround(ctx, w, h, rng, u) {
+  drawPaperTexture(ctx, 0, 0, w, h, "#ddd0b0", rng, u);
+  const kinds = ["kraft", "news", "teal", "red", "mustard", "blue", "halftone", "news", "cream", "kraft"].sort(() => rng() - 0.5);
+  const n = 6 + Math.floor(rng() * 3);
+  for (let i = 0; i < n; i++) drawScrap(ctx, kinds[i % kinds.length], rng() * w, rng() * h, w * (0.15 + rng() * 0.2), h * (0.12 + rng() * 0.22), (rng() - 0.5) * 0.7, rng, u);
+  drawPaintSwash(ctx, -w * 0.05, h * (0.2 + rng() * 0.6), w * 1.05, h * (0.2 + rng() * 0.6), pick(rng, ["#c0392b", "#2e4a6b", "#d4a537", "#211c17"]), h * 0.16, rng, u);
+}
+function drawCollageTop(ctx, w, h, rng, u) {
+  drawStampShape(ctx, w * (0.1 + rng() * 0.15), h * (0.72 + rng() * 0.15), 46 * u, 56 * u, (rng() - 0.5) * 0.4, pick(rng, ["#c0392b", "#2e4a6b", "#3f6b5e"]), rng, u);
+  for (let i = 0; i < 2; i++) drawStaple(ctx, w * (0.25 + rng() * 0.5), h * (0.08 + rng() * 0.84), (rng() - 0.5) * 0.8, u);
+  ctx.save(); ctx.strokeStyle = "#211c17"; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.4 * u; ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); let sx = rng() * w, sy = rng() * h; ctx.moveTo(sx, sy); for (let k = 0; k < 5; k++) { sx += (rng() - 0.5) * 50 * u; sy += (rng() - 0.5) * 30 * u; ctx.lineTo(sx, sy); } ctx.stroke(); }
+  ctx.restore();
+}
+
+function drawPaperTexture(ctx, x, y, w, h, base, rng, u) {
+  ctx.fillStyle = base; ctx.fillRect(x, y, w, h);
+  const n = Math.floor((w * h) / (1400 * u * u)) + 200;
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = rng() < 0.5 ? "rgba(90,70,40,0.06)" : "rgba(255,255,255,0.10)";
+    const sz = (0.6 + rng() * 1.8) * u; ctx.fillRect(x + rng() * w, y + rng() * h, sz, sz);
+  }
+  ctx.strokeStyle = "rgba(110,90,60,0.06)"; ctx.lineWidth = 0.6 * u;
+  for (let i = 0; i < 40; i++) { const fx = x + rng() * w, fy = y + rng() * h; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx + (rng() - 0.5) * 30 * u, fy + (rng() - 0.5) * 8 * u); ctx.stroke(); }
+  const g = ctx.createRadialGradient(x + w / 2, y + h / 2, Math.min(w, h) * 0.3, x + w / 2, y + h / 2, Math.max(w, h) * 0.75);
+  g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(80,55,20,0.18)");
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+}
+function drawCoffeeRing(ctx, cx, cy, r, rng) {
+  ctx.save();
+  for (let k = 0; k < 3; k++) {
+    ctx.strokeStyle = `rgba(120,72,30,${0.10 + rng() * 0.12})`; ctx.lineWidth = r * (0.04 + rng() * 0.05);
+    ctx.beginPath(); const a0 = rng() * 6.28; ctx.arc(cx + (rng() - 0.5) * r * 0.05, cy + (rng() - 0.5) * r * 0.05, r * (0.97 + rng() * 0.06), a0, a0 + 4.5 + rng() * 1.8); ctx.stroke();
+  }
+  ctx.fillStyle = "rgba(140,90,40,0.06)"; ctx.beginPath(); ctx.arc(cx, cy, r * 0.96, 0, 6.28); ctx.fill();
+  ctx.restore();
+}
+function drawTape(ctx, cx, cy, w, h, angle, rng) {
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
+  ctx.fillStyle = "rgba(240,232,200,0.72)";
+  ctx.beginPath(); ctx.moveTo(-w / 2, -h / 2);
+  for (let i = 0; i <= 6; i++) ctx.lineTo(w / 2 + (rng() - 0.5) * h * 0.3, -h / 2 + (h * i) / 6);
+  for (let i = 6; i >= 0; i--) ctx.lineTo(-w / 2 + (rng() - 0.5) * h * 0.3, -h / 2 + (h * i) / 6);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(160,140,100,0.25)"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.restore();
+}
+
+const imgCache = new Map();
+function loadImg(src) {
+  if (!src) return Promise.resolve(null);
+  if (imgCache.has(src)) return Promise.resolve(imgCache.get(src));
+  return new Promise((res) => { const im = new Image(); im.onload = () => { imgCache.set(src, im); res(im); }; im.onerror = () => res(null); im.src = src; });
+}
+
+// The illustration box for a poem (or the cover)
+function drawArt(ctx, x, y, w, h, poem, style, u) {
+  const S = STYLES[style];
+  const rng = mulberry32(hashStr(poem.title + poem.text) + (poem.artSeed || 0) * 7919);
+  const M = motifsFor(poem);
+  const tilt = style === "pencil" ? (rng() - 0.5) * 0.06 : 0;
+  const m = Math.min(w, h);
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2); ctx.rotate(tilt); ctx.translate(-w / 2, -h / 2);
+  ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.save(); ctx.clip();
+
+  const img = poem.fluxImg ? imgCache.get(poem.fluxImg) : null;
+  if (img) {
+    const sc = Math.max(w / img.width, h / img.height);
+    ctx.filter = style === "collage" ? "saturate(0.85) contrast(1.05)" : style === "mimeo" ? "grayscale(1) sepia(1) hue-rotate(215deg) saturate(1.4) contrast(1.1)" : style === "linocut" ? "grayscale(1) contrast(1.5)" : "sepia(0.55) saturate(0.75) contrast(1.05)";
+    ctx.drawImage(img, (w - img.width * sc) / 2, (h - img.height * sc) / 2, img.width * sc, img.height * sc);
+    ctx.filter = "none";
+    ctx.globalCompositeOperation = "multiply"; drawPaperTexture(ctx, 0, 0, w, h, "#f3ead2", rng, u); ctx.globalCompositeOperation = "source-over";
+  } else {
+    if (style === "linocut") {
+      ctx.fillStyle = S.ink; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = S.paper; ctx.globalAlpha = 0.5; ctx.lineCap = "round";
+      for (let i = 0; i < 70; i++) { ctx.lineWidth = (1 + rng() * 2.5) * u; const gx = rng() * w, gy = rng() * h, L = (6 + rng() * 22) * u; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.quadraticCurveTo(gx + L / 2, gy - L * 0.2 * (rng() - 0.5), gx + L, gy + (rng() - 0.5) * 4 * u); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    } else if (style === "collage") {
+      drawCollageGround(ctx, w, h, rng, u);
+    } else {
+      drawPaperTexture(ctx, 0, 0, w, h, style === "pencil" ? "#e9dcbc" : "#eeeadf", rng, u);
+    }
+    const CP = ["#c0392b", "#2e4a6b", "#d4a537", "#3f6b5e", "#211c17", "#c9a876"];
+    const cfill = () => (style === "collage" ? pick(rng, CP) : undefined);
+    // background layer
+    const bg = M.mood === "dawn" ? "sun" : ["skyline", "road", "waves"].includes(M.main) ? null : ["skyline", "road", "waves"].find((b) => M.extras.includes(b)) || pick(rng, ["skyline", "road", "waves", "skyline"]);
+    if (bg === "sun") drawMotif(ctx, "sun", w * 0.78, h * 0.25, m * 0.16, 0, style, rng, u, style === "collage" ? "#d4a537" : undefined);
+    else if (bg) { ctx.save(); ctx.globalAlpha = style === "collage" ? 0.9 : 0.55; drawMotif(ctx, bg, w / 2, h * 0.78, w * 0.52, 0, style, rng, u, cfill()); ctx.restore(); }
+    if (M.mood === "night" && M.main !== "moon" && !M.extras.includes("moon")) drawMotif(ctx, "moon", w * (0.15 + rng() * 0.7), h * 0.2, m * 0.1, 0, style, rng, u, style === "collage" ? "#e8d9a8" : undefined);
+    if (M.mood === "rain") { ctx.save(); ctx.strokeStyle = style === "linocut" ? S.paper : S.ink; ctx.globalAlpha = 0.35; ctx.lineWidth = 1.2 * u; for (let i = 0; i < 60; i++) { const rx = rng() * w, ry = rng() * h; ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 4 * u, ry + 16 * u); ctx.stroke(); } ctx.restore(); }
+    // extras around the edges
+    const spots = [[0.18, 0.25], [0.82, 0.3], [0.2, 0.78], [0.84, 0.76]].filter((sp) => !(bg === "sun" && sp[0] > 0.6 && sp[1] < 0.5)).sort(() => rng() - 0.5);
+    M.extras.slice(0, spots.length).forEach((e, i) => { if (e === bg) return; drawMotif(ctx, e, w * spots[i][0], h * spots[i][1], m * (0.1 + rng() * 0.04), (rng() - 0.5) * 0.5, style, rng, u, cfill()); });
+    // the main subject
+    drawMotif(ctx, M.main, w / 2, h * 0.5, m * 0.37, (rng() - 0.5) * 0.25, style, rng, u, style === "collage" ? pick(rng, ["#c0392b", "#211c17", "#2e4a6b"]) : undefined);
+    if (style === "collage") drawCollageTop(ctx, w, h, rng, u);
+    // gestural scribbles and splatter
+    ctx.save(); ctx.strokeStyle = style === "linocut" ? S.paper : S.ink; ctx.globalAlpha = 0.35; ctx.lineWidth = 1 * u;
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); let sx = rng() * w, sy = rng() * h; ctx.moveTo(sx, sy); for (let k = 0; k < 6; k++) { sx += (rng() - 0.5) * 40 * u; sy += (rng() - 0.5) * 40 * u; ctx.lineTo(sx, sy); } ctx.stroke(); }
+    ctx.fillStyle = style === "linocut" ? S.accent : S.ink;
+    for (let i = 0; i < 14; i++) { ctx.globalAlpha = 0.25 + rng() * 0.4; ctx.beginPath(); ctx.arc(rng() * w, rng() * h, (0.8 + rng() * 3.5) * u, 0, 6.28); ctx.fill(); }
+    ctx.restore();
+    if (style === "mimeo") { ctx.fillStyle = "#f2eee3"; for (let i = 0; i < 500; i++) { ctx.globalAlpha = 0.5; ctx.fillRect(rng() * w, rng() * h, 1.5 * u, 1.5 * u); } ctx.globalAlpha = 1; ctx.fillStyle = "rgba(75,58,140,0.06)"; for (let i = 0; i < 5; i++) ctx.fillRect(0, rng() * h, w, 3 * u); }
+  }
+  if (style === "pencil") drawCoffeeRing(ctx, w * (0.2 + rng() * 0.6), h * (0.2 + rng() * 0.6), m * (0.22 + rng() * 0.12), rng);
+  ctx.restore(); // clip
+  ctx.strokeStyle = style === "linocut" ? S.ink : "rgba(60,45,30,0.5)"; ctx.lineWidth = (style === "linocut" ? 3 : 1) * u; ctx.strokeRect(0, 0, w, h);
+  if (style === "pencil" || style === "collage") { drawTape(ctx, w * 0.12, 0, w * 0.22, 18 * u, -0.5, rng); drawTape(ctx, w * 0.9, h, w * 0.2, 18 * u, -0.6, rng); }
+  ctx.restore();
+}
+
+// =====================================================================
+//  PAGE RENDERER (one renderer for preview, PDFs and social images)
+// =====================================================================
+const BODY_FONT = "'Courier Prime', 'Courier New', monospace";
+const TYPE_FONT = "'Special Elite', 'Courier New', monospace";
+const HAND_FONT = "'Permanent Marker', 'Special Elite', cursive";
+
+function layoutLines(ctx, text, maxW, indent) {
+  const out = [];
+  for (const raw of String(text).split("\n")) {
+    if (!raw.trim()) { out.push({ t: "", ind: 0 }); continue; }
+    const words = raw.trim().split(/\s+/);
+    let line = "", ind = 0;
+    for (const wd of words) {
+      const test = line ? line + " " + wd : wd;
+      if (ctx.measureText(test).width + ind > maxW && line) { out.push({ t: line, ind }); line = wd; ind = indent; }
+      else line = test;
+    }
+    out.push({ t: line, ind });
+  }
+  return out;
+}
+function drawFitted(ctx, text, x, y, w, h, font, maxSize, minSize, color, lh = 1.42) {
+  let size = maxSize, lines;
+  for (; size >= minSize; size -= 0.5) {
+    ctx.font = `${size}px ${font}`;
+    lines = layoutLines(ctx, text, w, size * 1.6);
+    if (lines.length * size * lh <= h) break;
+  }
+  size = Math.max(size, minSize);
+  ctx.font = `${size}px ${font}`; ctx.fillStyle = color; ctx.textBaseline = "top";
+  let yy = y;
+  for (const L of lines) { if (yy + size > y + h + size) break; ctx.fillText(L.t, x + L.ind, yy); yy += size * lh; }
+  return yy;
+}
+function centerText(ctx, text, cx, y, font, size, color, maxW) {
+  ctx.font = `${size}px ${font}`; ctx.fillStyle = color; ctx.textBaseline = "top"; ctx.textAlign = "center";
+  const lines = layoutLines(ctx, text, maxW, 0);
+  lines.forEach((L, i) => ctx.fillText(L.t, cx, y + i * size * 1.2));
+  ctx.textAlign = "left";
+  return y + lines.length * size * 1.2;
+}
+
+function bookPages(book) {
+  const p = [{ type: "cover" }, { type: "title" }];
+  book.poems.forEach((_, i) => p.push({ type: "poem", i }));
+  p.push({ type: "colophon" });
+  return p;
+}
+
+function renderPage(canvas, book, page, W, H, pageNum, total) {
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const u = W / 540;
+  const S = STYLES[book.style] || STYLES.pencil;
+  const rng = mulberry32(hashStr(book.id + page.type + (page.i ?? "")));
+  const m = W * 0.085;
+  const tall = H / W > 1.6;
+
+  if (page.type === "cover") {
+    drawPaperTexture(ctx, 0, 0, W, H, S.cover, rng, u);
+    const titleTop = H * (tall ? 0.12 : 0.08);
+    ctx.save(); ctx.translate(W / 2, titleTop); ctx.rotate(-0.03);
+    const t = String(book.title || "Untitled").toUpperCase();
+    let size = Math.min(W * 0.11, 70 * u);
+    ctx.font = `${size}px ${TYPE_FONT}`;
+    while (size > 18 * u && layoutLines(ctx, t, W - m * 2, 0).length > 2) { size -= 2; ctx.font = `${size}px ${TYPE_FONT}`; }
+    const titleBottom = centerText(ctx, t, 0, 0, TYPE_FONT, size, S.ink, W - m * 2) + titleTop;
+    ctx.restore();
+    const artY = Math.max(H * 0.3, titleBottom + 26 * u), artH = H * (tall ? 0.76 : 0.77) - artY;
+    drawArt(ctx, m, artY, W - m * 2, artH, { title: book.title, text: book.theme + " " + book.poems.map((p) => p.title).join(" "), artSeed: book.coverSeed || 0 }, book.style, u);
+    centerText(ctx, "poems by " + (book.poet || "Anonymous"), W / 2, artY + artH + H * 0.04, HAND_FONT, Math.min(W * 0.06, 34 * u), S.ink, W - m * 2);
+    centerText(ctx, `a chapbook · ${book.poems.length} poems`, W / 2, H - m - 16 * u, BODY_FONT, 14 * u, S.ink, W - m * 2);
+    return;
+  }
+
+  drawPaperTexture(ctx, 0, 0, W, H, S.paper, rng, u);
+  const foot = () => { if (pageNum) centerText(ctx, `— ${pageNum} —`, W / 2, H - m * 0.85, HAND_FONT, 15 * u, S.ink, W); };
+
+  if (page.type === "title") {
+    let yy = centerText(ctx, String(book.title || "").toUpperCase(), W / 2, H * 0.24, TYPE_FONT, Math.min(W * 0.08, 46 * u), S.ink, W - m * 2);
+    yy = centerText(ctx, "by " + (book.poet || "Anonymous"), W / 2, yy + 24 * u, HAND_FONT, 24 * u, S.ink, W - m * 2);
+    drawMotif(ctx, "typewriter", W / 2, yy + H * 0.13, W * 0.13, -0.05, book.style === "linocut" ? "pencil" : book.style, rng, u);
+    centerText(ctx, book.dedication || "for everybody still awake", W / 2, H * 0.72, BODY_FONT, 17 * u, S.ink, W - m * 2.4);
+    foot(); return;
+  }
+
+  if (page.type === "colophon") {
+    let yy = centerText(ctx, "COLOPHON", W / 2, H * 0.2, TYPE_FONT, 30 * u, S.ink, W);
+    const when = new Date(book.createdAt || Date.now()).toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+    const words = book.engineLabel || "a machine";
+    const lines = `"${book.title}"\n${book.poems.length} poems by ${book.poet || "Anonymous"}, ${words}.\n\nPictures: ${book.artLabel || STYLES[book.style].label}.\n\nTyped, cut & pasted in ${when}.\n\nMade with the Beatnik Chapbook Simulator. Free to make, free to share.`;
+    drawFitted(ctx, lines, m * 1.2, yy + 30 * u, W - m * 2.4, H * 0.45, BODY_FONT, 18 * u, 11 * u, S.ink);
+    drawMotif(ctx, "coffee", W / 2, H * 0.8, W * 0.09, 0.1, book.style === "linocut" ? "pencil" : book.style, rng, u);
+    foot(); return;
+  }
+
+  // poem page
+  const poem = book.poems[page.i];
+  if (!poem) return;
+  let yy = m * 0.9;
+  ctx.font = `${22 * u}px ${TYPE_FONT}`;
+  yy = centerText(ctx, String(poem.title).toUpperCase(), W / 2, yy, TYPE_FONT, Math.min(24 * u, W * 0.05), S.ink, W - m * 2) + 12 * u;
+  const artH = H * (tall ? 0.34 : 0.33);
+  drawArt(ctx, m, yy, W - m * 2, artH, poem, book.style, u);
+  yy += artH + 22 * u;
+  drawFitted(ctx, poem.text, m, yy, W - m * 2, H - yy - m * 1.3, BODY_FONT, 22 * u, 8 * u, S.ink);
+  foot();
+}
+
+async function preloadImages(book) { for (const p of book.poems) if (p.fluxImg) await loadImg(p.fluxImg); }
+let fontsReady = null;
+function ensureFonts() {
+  if (!fontsReady) fontsReady = Promise.all([`20px 'Special Elite'`, `20px 'Permanent Marker'`, `20px 'Courier Prime'`].map((f) => document.fonts.load(f).catch(() => null))).then(() => document.fonts.ready).catch(() => null);
+  return fontsReady;
+}
+
+// =====================================================================
+//  APP STATE + FLOW
+// =====================================================================
+let book = null;
+let stopFlag = false;
+let busy = false;
+
+function engineLabel(cfg) {
+  if (cfg.engine === "cutup") return "cut up and reassembled by the Cut-up machine";
+  if (cfg.engine === "browser") return "written with a small AI model running in the browser" + (cfg.critic ? " and argued over by an AI critic" : "");
+  return "written with Gemini's free tier" + (cfg.critic ? " and argued over by an AI critic" : "");
+}
+
+function showLogPoem(el, draft, rounds) {
+  const last = rounds[rounds.length - 1];
+  const scoreHtml = rounds.filter((r) => r.scores).map((r, i) => {
+    const nums = Object.entries(r.scores).filter(([, v]) => typeof v === "number").map(([k, v]) => `<span class="score ${v >= 8 ? "hi" : ""}">${esc(k)} ${v}</span>`).join("");
+    return `<div>Critic, round ${i + 1}${r.avg ? ` (avg ${r.avg.toFixed(1)})` : ""}: ${nums}<div class="note">“${esc(r.scores.note || "")}”</div></div>`;
+  }).join("");
+  const drafts = rounds.length > 1 ? `<details><summary>${rounds.length} drafts</summary>${rounds.map((r, i) => `<pre class="draft">Draft ${i + 1}\n${esc(r.draft)}</pre>`).join("")}</details>` : "";
+  el.innerHTML = `<div class="t">${esc(draft.title)}</div>${scoreHtml}${drafts}`;
+}
+
+async function startEngine(cfg) {
+  if (cfg.engine !== "browser") return cfg;
+  try { await ensureBrowserAI(cfg.model); return cfg; }
+  catch (e) {
+    if (String(e.message) === "NO_WEBGPU") {
+      toast("This browser has no WebGPU, so the in-browser AI can't run here. Using the Cut-up machine instead.", true);
+      document.querySelector("input[name=engine][value=cutup]").checked = true; syncEngineUI();
+      return { ...cfg, engine: "cutup" };
+    }
+    throw new Error("The in-browser AI didn't load: " + (e.message || e) + ". Try the Small model, the Gemini option, or the Cut-up machine.");
+  }
+}
+
+async function illustrate(cfg, poem, style) {
+  if (cfg.engine !== "cutup") { const m = await chooseMotifsAI(cfg, poem); if (m) poem.motifs = m; }
+  poem.fluxImg = null;
+  if (cfg.useFlux && cfg.workerUrl && cfg.workerSecret) {
+    try { poem.fluxImg = await fluxImage(cfg, poem, style, motifsFor(poem)); await loadImg(poem.fluxImg); }
+    catch (e) { toast(`FLUX picture failed for "${poem.title}", drawing it in ink instead (${String(e.message || e).slice(0, 80)})`, true); }
+  }
+}
+
+async function writeChapbook() {
+  if (busy) return;
+  saveSettingsMaybe();
+  let cfg = collectSettings();
+  const theme = $("theme").value.trim();
+  if (!theme) { toast("Give the book something to be about first.", true); return; }
+  if (cfg.engine === "cloud" && !cfg.cloudKey) { toast("Paste a Gemini key or Worker URL, or pick another writer.", true); return; }
+  busy = true; stopFlag = false;
+  $("goBtn").disabled = true; $("stopBtn").classList.remove("hidden");
+  $("log").innerHTML = "";
+  book = { id: uid(), createdAt: Date.now(), theme, title: $("title").value.trim(), poet: cfg.poet || "Anonymous", dedication: $("dedication").value.trim(),
+    count: +$("count").value, style: cfg.style, cutsrc: $("cutsrc").value, poems: [], coverSeed: 0 };
+  try {
+    await ensureFonts();
+    cfg = await startEngine(cfg);
+    book.engineLabel = engineLabel(cfg);
+    book.artLabel = cfg.useFlux && cfg.workerUrl ? "FLUX (Cloudflare Workers AI), with ink drawings as backup" : STYLES[book.style].label + ", drawn by code";
+    if (!book.title) {
+      setStatus("Naming the book…", 0.03);
+      if (cfg.engine === "cutup") book.title = cutupTitle(book);
+      else {
+        const t = await ask(cfg, "You name beat poetry chapbooks. Reply with the title only: 2 to 5 words, no quotes.", `The chapbook is about: ${theme}`, { max: 30 });
+        book.title = (t.split("\n")[0] || "").replace(/^title\s*:\s*/i, "").replace(/["“”*]/g, "").trim().slice(0, 60) || cutupTitle(book);
+      }
+    }
+    $("bookCard").classList.remove("hidden"); $("exportCard").classList.remove("hidden");
+    await renderBook();
+    for (let i = 0; i < book.count; i++) {
+      if (stopFlag) break;
+      setStatus(`Poem ${i + 1} of ${book.count}: the Poet is writing…`, (i + 0.1) / book.count);
+      const el = document.createElement("div"); el.className = "logpoem"; el.innerHTML = `<div class="t">Poem ${i + 1}…</div>`; $("log").appendChild(el);
+      let poem;
+      if (cfg.engine === "cutup") { poem = cutupPoem(book, i); showLogPoem(el, poem, [{ draft: poem.title }]); }
+      else poem = await writePoemAI(cfg, book, i, el);
+      setStatus(`Poem ${i + 1} of ${book.count}: the Illustrator is drawing…`, (i + 0.8) / book.count);
+      await illustrate(cfg, poem, book.style);
+      book.poems.push(poem);
+      await saveBook(book);
+      await renderBook();
+    }
+    setStatus(stopFlag ? `Stopped with ${book.poems.length} poems. You can still print and share what's here.` : `Done: "${book.title}", ${book.poems.length} poems.`, 1);
+    toast(stopFlag ? "Stopped." : "Your chapbook is ready.");
+  } catch (e) {
+    setStatus("Something broke: " + (e.message || e));
+    toast(e.message || String(e), true);
+    if (book && book.poems.length) await saveBook(book);
+  } finally {
+    busy = false; $("goBtn").disabled = false; $("stopBtn").classList.add("hidden");
+  }
+}
+
+async function renderBook() {
+  if (!book) return;
+  await ensureFonts(); await preloadImages(book);
+  $("bookHead").textContent = `“${book.title}” by ${book.poet}`;
+  const pages = bookPages(book);
+  const host = $("pages"); host.innerHTML = "";
+  pages.forEach((pg, n) => {
+    const div = document.createElement("div"); div.className = "page";
+    const c = document.createElement("canvas");
+    renderPage(c, book, pg, 540, 834, n >= 1 ? n : 0, pages.length);
+    div.appendChild(c);
+    const cap = document.createElement("div"); cap.className = "cap";
+    cap.textContent = pg.type === "poem" ? book.poems[pg.i].title : pg.type;
+    div.appendChild(cap);
+    const tools = document.createElement("div"); tools.className = "tools";
+    if (pg.type === "poem") {
+      tools.innerHTML = `<button class="btn small ghost" data-a="edit">✎ Edit</button><button class="btn small ghost" data-a="rewrite">↻ Rewrite</button><button class="btn small ghost" data-a="art">🎨 New art</button><button class="btn small ghost" data-a="read">🔊</button>`;
+      tools.onclick = (ev) => { const a = ev.target.dataset.a; if (a) poemAction(a, pg.i); };
+    } else if (pg.type === "cover") {
+      tools.innerHTML = `<button class="btn small ghost" data-a="cover">🎨 New cover art</button><button class="btn small ghost" data-a="meta">✎ Title &amp; name</button>`;
+      tools.onclick = (ev) => { const a = ev.target.dataset.a; if (a === "cover") { book.coverSeed = (book.coverSeed || 0) + 1; saveBook(book); renderBook(); toast("New cover drawn."); } else if (a === "meta") editMeta(); };
+    }
+    div.appendChild(tools);
+    host.appendChild(div);
+  });
+}
+
+function openModal(html) { $("modalBox").innerHTML = html; $("modal").classList.remove("hidden"); }
+function closeModal() { $("modal").classList.add("hidden"); $("modalBox").innerHTML = ""; }
+$("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+
+function editMeta() {
+  openModal(`<h2 style="font-family:'Special Elite'">Title &amp; name</h2>
+    <label>Title</label><input type="text" id="mTitle" value="${esc(book.title)}" />
+    <label>Pen name</label><input type="text" id="mPoet" value="${esc(book.poet)}" />
+    <label>Dedication</label><input type="text" id="mDed" value="${esc(book.dedication)}" />
+    <div class="row" style="margin-top:14px"><button class="btn" id="mSave">Save</button><button class="btn ghost" id="mCancel">Cancel</button></div>`);
+  $("mCancel").onclick = closeModal;
+  $("mSave").onclick = async () => { book.title = $("mTitle").value.trim() || book.title; book.poet = $("mPoet").value.trim() || book.poet; book.dedication = $("mDed").value.trim(); closeModal(); await saveBook(book); await renderBook(); toast("Saved."); };
+}
+
+async function poemAction(a, i) {
+  const poem = book.poems[i];
+  if (a === "edit") {
+    openModal(`<h2 style="font-family:'Special Elite'">Edit poem ${i + 1}</h2>
+      <label>Title</label><input type="text" id="mTitle" value="${esc(poem.title)}" />
+      <label>Poem</label><textarea id="mText" rows="14">${esc(poem.text)}</textarea>
+      <div class="row" style="margin-top:14px"><button class="btn" id="mSave">Save</button><button class="btn ghost" id="mCancel">Cancel</button></div>`);
+    $("mCancel").onclick = closeModal;
+    $("mSave").onclick = async () => { poem.title = $("mTitle").value.trim() || poem.title; poem.text = $("mText").value.replace(/\s+$/, ""); closeModal(); await saveBook(book); await renderBook(); toast("Poem saved."); };
+    return;
+  }
+  if (a === "read") {
+    if (!("speechSynthesis" in window)) { toast("This browser can't read aloud.", true); return; }
+    speechSynthesis.cancel();
+    const ut = new SpeechSynthesisUtterance(poem.title + ".\n" + poem.text);
+    ut.rate = 0.92; ut.pitch = 0.9;
+    const v = speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang)); if (v) ut.voice = v;
+    ut.onerror = () => toast("Read-aloud stopped or failed.", true);
+    speechSynthesis.speak(ut); toast("Reading “" + poem.title + "”… (tap 🔊 again to restart)");
+    return;
+  }
+  if (busy) { toast("Hang on, the machine is still working.", true); return; }
+  busy = true;
+  try {
+    let cfg = collectSettings();
+    if (a === "rewrite") {
+      if (cfg.engine === "cloud" && !cfg.cloudKey) throw new Error("Paste a Gemini key or Worker URL in step 2 first.");
+      toast("Rewriting “" + poem.title + "”…");
+      cfg = await startEngine(cfg);
+      const fresh = cfg.engine === "cutup" ? cutupPoem(book, i, "re" + Date.now()) : await writePoemAI(cfg, book, i, document.createElement("div"));
+      Object.assign(poem, { title: fresh.title, text: fresh.text, rounds: fresh.rounds || [], motifs: null, artSeed: 0 });
+      setStatus("Redrawing the picture…");
+      await illustrate(cfg, poem, book.style);
+      toast("New version written.");
+    } else if (a === "art") {
+      poem.artSeed = (poem.artSeed || 0) + 1;
+      if (cfg.useFlux && cfg.workerUrl && cfg.workerSecret) { toast("Asking FLUX for a new picture…"); await illustrate(cfg, poem, book.style); }
+      else { poem.motifs = null; toast("New drawing."); }
+    }
+    await saveBook(book); await renderBook();
+    setStatus("Ready.");
+  } catch (e) { toast(e.message || String(e), true); setStatus("Ready."); }
+  finally { busy = false; }
+}
+
+// =====================================================================
+//  EXPORTS
+// =====================================================================
+function fileBase() { return (book.title || "chapbook").replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "-").slice(0, 50) || "chapbook"; }
+function pageJPEG(pg, W, H, n, total) { const c = document.createElement("canvas"); renderPage(c, book, pg, W, H, n, total); return c.toDataURL("image/jpeg", 0.9); }
+function blankJPEG(W, H) { const c = document.createElement("canvas"); c.width = W; c.height = H; const ctx = c.getContext("2d"); drawPaperTexture(ctx, 0, 0, W, H, STYLES[book.style].paper, mulberry32(7), W / 540); return c.toDataURL("image/jpeg", 0.9); }
+
+async function exportZine() {
+  if (!book || !book.poems.length) return toast("Make a chapbook first.", true);
+  if (!window.jspdf) return toast("The PDF library didn't load (are you offline?).", true);
+  toast("Imposing the zine pages…");
+  await ensureFonts(); await preloadImages(book);
+  // reading order, padded to a multiple of 4; the colophon becomes the back cover
+  const pages = bookPages(book);
+  const colophon = pages.pop();
+  while ((pages.length + 1) % 4) pages.push({ type: "blank" });
+  pages.push(colophon);
+  const n = pages.length, PW = 1100, PH = 1700;
+  const img = (k) => pages[k].type === "blank" ? blankJPEG(PW, PH) : pageJPEG(pages[k], PW, PH, k === 0 || k === n - 1 ? 0 : k, n);
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "pt", format: "letter", orientation: "landscape" });
+  for (let s = 0; s < n / 4; s++) {
+    if (s > 0) doc.addPage();
+    doc.addImage(img(n - 1 - 2 * s), "JPEG", 0, 0, 396, 612); doc.addImage(img(2 * s), "JPEG", 396, 0, 396, 612);
+    doc.addPage();
+    doc.addImage(img(2 * s + 1), "JPEG", 0, 0, 396, 612); doc.addImage(img(n - 2 - 2 * s), "JPEG", 396, 0, 396, 612);
+    await sleep(0);
+  }
+  doc.save(fileBase() + "-zine.pdf");
+  toast(`Zine PDF saved: ${n / 2} sides of paper (${n / 4} sheets).`);
+}
+async function exportReadingPdf() {
+  if (!book || !book.poems.length) return toast("Make a chapbook first.", true);
+  if (!window.jspdf) return toast("The PDF library didn't load (are you offline?).", true);
+  toast("Building the PDF…");
+  await ensureFonts(); await preloadImages(book);
+  const pages = bookPages(book);
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "pt", format: [396, 612] });
+  pages.forEach((pg, k) => { if (k) doc.addPage([396, 612]); doc.addImage(pageJPEG(pg, 1100, 1700, k === 0 ? 0 : k, pages.length), "JPEG", 0, 0, 396, 612); });
+  doc.save(fileBase() + ".pdf");
+  toast("Reading PDF saved.");
+}
+async function exportImages(W, H, tag) {
+  if (!book || !book.poems.length) return toast("Make a chapbook first.", true);
+  toast("Rendering pages…");
+  await ensureFonts(); await preloadImages(book);
+  const pages = bookPages(book);
+  const files = [];
+  for (let k = 0; k < pages.length; k++) {
+    const c = document.createElement("canvas"); renderPage(c, book, pages[k], W, H, k === 0 ? 0 : k, pages.length);
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+    files.push(new File([blob], `${fileBase()}-${tag}-${String(k + 1).padStart(2, "0")}.jpg`, { type: "image/jpeg" }));
+    await sleep(0);
+  }
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files, title: book.title }); toast("Shared."); return; }
+    catch (e) { if (e.name === "AbortError") { toast("Share cancelled. Downloading a ZIP instead."); } }
+  }
+  if (!window.JSZip) { files.forEach((f) => downloadBlob(f, f.name)); toast(`Downloaded ${files.length} images.`); return; }
+  const zip = new JSZip(); files.forEach((f) => zip.file(f.name, f));
+  downloadBlob(await zip.generateAsync({ type: "blob" }), `${fileBase()}-${tag}.zip`);
+  toast(`ZIP with ${files.length} images saved.`);
+}
+function downloadBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+
+// =====================================================================
+//  SHELF
+// =====================================================================
+async function refreshShelf() {
+  try {
+    const all = (await dbAll()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const el = $("shelf");
+    if (!all.length) { el.innerHTML = `<div class="hint">Chapbooks you make are saved here on this device.</div>`; return; }
+    el.innerHTML = all.map((b) => `<div class="shelf-item"><span>“${esc(b.title)}” <small style="color:var(--faint)">${b.poems.length} poems · ${new Date(b.updatedAt || b.createdAt).toLocaleDateString()}</small></span><span><button class="btn small ghost" data-open="${b.id}">Open</button> <button class="btn small ghost" data-del="${b.id}">✕</button></span></div>`).join("");
+    el.onclick = async (ev) => {
+      const o = ev.target.dataset.open, d = ev.target.dataset.del;
+      if (o) { book = all.find((b) => b.id === o); $("bookCard").classList.remove("hidden"); $("exportCard").classList.remove("hidden"); await renderBook(); $("bookCard").scrollIntoView({ behavior: "smooth" }); toast("Opened “" + book.title + "”."); }
+      if (d) { const b = all.find((x) => x.id === d); if (confirm(`Delete “${b.title}” from this device? This can't be undone.`)) { await dbDel(d); if (book && book.id === d) { book = null; $("bookCard").classList.add("hidden"); $("exportCard").classList.add("hidden"); } refreshShelf(); toast("Deleted."); } }
+    };
+  } catch (e) { $("shelf").innerHTML = `<div class="hint">The shelf isn't available in this browser (${esc(e.message || e)}).</div>`; }
+}
+
+// =====================================================================
+//  WIRING
+// =====================================================================
+applySettings(readSettings());
+syncEngineUI();
+$("theme").value = PREMISES[Math.floor(Math.random() * PREMISES.length)];
+document.querySelectorAll("input[name=engine]").forEach((r) => r.addEventListener("change", syncEngineUI));
+$("rollTheme").onclick = () => { let p; do { p = pick(Math.random, PREMISES); } while (p === $("theme").value); $("theme").value = p; };
+$("goBtn").onclick = writeChapbook;
+$("stopBtn").onclick = () => { stopFlag = true; toast("Stopping after the current step…"); };
+$("zineBtn").onclick = () => exportZine().catch((e) => toast("Zine failed: " + (e.message || e), true));
+$("readPdfBtn").onclick = () => exportReadingPdf().catch((e) => toast("PDF failed: " + (e.message || e), true));
+$("story916Btn").onclick = () => exportImages(1080, 1920, "9x16").catch((e) => toast("Images failed: " + (e.message || e), true));
+$("feed34Btn").onclick = () => exportImages(1080, 1440, "3x4").catch((e) => toast("Images failed: " + (e.message || e), true));
+$("remember").addEventListener("change", saveSettingsMaybe);
+refreshShelf();
+window.__bcs = { get book() { return book; }, renderPage, bookPages, cutupPoem, cleanPoem };
+</script>
+</body>
+</html>
