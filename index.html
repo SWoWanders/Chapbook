@@ -118,6 +118,7 @@
         <select id="model">
           <option value="small">Small model: faster, smaller download</option>
           <option value="standard" selected>Standard model: better poems, about 1 GB download (best on Wi-Fi / laptop)</option>
+          <option value="cpu">Phone-safe model: runs on the processor, works when the others crash, slower (about 430 MB)</option>
         </select>
       </div>
       <label class="engine"><input type="radio" name="engine" value="cloud" />
@@ -424,15 +425,71 @@ async function askBrowser(system, user, opts) {
       const msg = String(e.message || e);
       const gpuLost = /GPUBuffer|GPUDevice|device (was )?lost|Instance reference|mapAsync|DeviceLost|destroyed/i.test(msg);
       if (!gpuLost) throw e;
-      if (attempt >= 2) throw new Error("Your phone's graphics chip dropped the AI twice in a row (" + msg.slice(0, 80) + "). This usually means it ran short of memory. Close other apps and tabs and try again, or use the Gemini option or the Cut-up machine");
+      if (attempt >= 2) throw gpuDead(msg);
       // The phone took the graphics chip away (low memory, or the tab went to the background). Reload from the saved copy and try again.
       setStatus("The phone's graphics chip dropped the AI. Reloading it from the copy saved on this device…");
       const key = Object.keys(MODEL_IDS).find((k) => mlcModel.startsWith(MODEL_IDS[k])) || "small";
       try { await mlc.unload(); } catch {}
       mlc = null; mlcModel = "";
-      await ensureBrowserAI(key);
+      try { await ensureBrowserAI(key); } catch (e2) { throw gpuDead(String(e2.message || e2)); }
     }
   }
+}
+
+function gpuDead(msg) {
+  const e = new Error("This phone's graphics chip can't keep the AI running (" + String(msg).slice(0, 90) + ")");
+  e.gpuDead = true;
+  try { localStorage.setItem(GPU_BROKEN_KEY, "1"); } catch {}
+  return e;
+}
+const GPU_BROKEN_KEY = "bcs_gpu_broken_v1";
+function gpuKnownBroken() { try { return localStorage.getItem(GPU_BROKEN_KEY) === "1"; } catch { return false; } }
+
+// ---------------------------------------------------------------------
+//  ENGINE 1b: phone-safe AI on the processor (wllama = llama.cpp in WebAssembly)
+//  No graphics chip needed, so it works on phones whose GPU drivers crash. Slower.
+// ---------------------------------------------------------------------
+const WLLAMA_BASE = "https://cdn.jsdelivr.net/npm/@wllama/wllama@4.1.0/esm/";
+const CPU_MODEL_URL = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf";
+let wl = null;
+async function ensureCPUAI() {
+  if (wl) return;
+  setStatus("Loading the phone-safe AI library…", 0.02);
+  let mod;
+  try { mod = await import(WLLAMA_BASE + "index.js"); }
+  catch (e) { throw new Error("Couldn't download the phone-safe AI library from jsdelivr (" + (e.message || e) + ")"); }
+  const w = new mod.Wllama({ default: WLLAMA_BASE + "wasm/wllama.wasm" }, { suppressNativeLog: true });
+  const t0 = Date.now();
+  let lastTick = Date.now(), lastLoaded = 0;
+  const onProgress = ({ loaded, total }) => {
+    if (loaded !== lastLoaded) { lastTick = Date.now(); lastLoaded = loaded; }
+    const secs = (Date.now() - t0) / 1000, rate = secs > 1 ? loaded / 1048576 / secs : 0;
+    const left = rate > 0.01 && total ? Math.round((total - loaded) / 1048576 / rate) : null;
+    setStatus(`Downloading the phone-safe model: ${(loaded / 1048576).toFixed(0)} of ${total ? (total / 1048576).toFixed(0) : "?"} MB` + (rate ? ` · ${rate.toFixed(1)} MB/s` : "") + (left != null ? ` · about ${left > 90 ? Math.round(left / 60) + " min" : left + " s"} left` : "") + "\n(first time only; it's saved on this device after this. Keep this screen open)", total ? 0.05 + 0.8 * loaded / total : 0.05);
+  };
+  let timer = null;
+  const watchdog = new Promise((_, rej) => { timer = setInterval(() => { if (stopFlag) rej(new Error("Stopped")); else if (Date.now() - lastTick > 120000) rej(new Error("The phone-safe model download stopped moving for 2 minutes. The connection may have dropped; try again (it resumes) or use Wi-Fi")); }, 2000); });
+  try {
+    await Promise.race([w.loadModelFromUrl(CPU_MODEL_URL, { n_ctx: window.__nctx || 3072, n_gpu_layers: 0, progressCallback: onProgress }), watchdog]);
+  } finally { clearInterval(timer); }
+  wl = w;
+  setStatus("AI ready: Qwen2.5 0.5B running on the phone's processor (phone-safe mode). It's slower, so each poem takes a minute or two. Keep this screen open.", 0.05);
+}
+async function askCPU(system, user, opts) {
+  const r = await wl.createChatCompletion({
+    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    max_tokens: opts.max || 500, temperature: opts.json ? 0.3 : 0.95, top_p: 0.95,
+  });
+  return ((r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || "").trim();
+}
+// Ask before a big new download
+async function switchToCPU(cfg, why) {
+  const ok = confirm((why ? why + ".\n\n" : "") + "Switch to the phone-safe AI? It runs on the phone's processor instead of the graphics chip, so it works on more phones but writes more slowly. It's a one-time download of about 430 MB (Wi-Fi recommended).");
+  if (!ok) return false;
+  cfg.model = "cpu"; $("model").value = "cpu";
+  await ensureCPUAI();
+  toast("Switched to the phone-safe AI.");
+  return true;
 }
 
 // =====================================================================
@@ -469,7 +526,16 @@ async function askCloud(key, system, user, opts) {
 
 // One door for both AI engines
 async function ask(cfg, system, user, opts = {}) {
-  const out = cfg.engine === "browser" ? await askBrowser(system, user, opts) : await askCloud(cfg.cloudKey, system, user, opts);
+  let out;
+  if (cfg.engine === "browser" && cfg.model === "cpu") out = await askCPU(system, user, opts);
+  else if (cfg.engine === "browser") {
+    try { out = await askBrowser(system, user, opts); }
+    catch (e) {
+      if (!e.gpuDead) throw e;
+      if (!(await switchToCPU(cfg, e.message))) throw new Error(e.message + ". Try the phone-safe model, the Gemini option or the Cut-up machine");
+      out = await askCPU(system, user, opts);
+    }
+  } else out = await askCloud(cfg.cloudKey, system, user, opts);
   return out.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 }
 function parseJSON(raw) {
@@ -577,7 +643,7 @@ function cleanPoem(raw) {
 }
 
 async function writePoemAI(cfg, book, index, logEl) {
-  const others = book.poems.filter((_, i) => i !== index).map((p) => `"${p.title}": ${p.text.split("\n")[0]}`).join("\n");
+  const others = book.poems.filter((_, i) => i !== index).map((p) => `"${p.title}": ${p.text.split("\n")[0].slice(0, 90)}`).join("\n");
   const base = `Chapbook title: ${book.title}\nWhat the chapbook is about: ${book.theme}\nThis is poem ${index + 1} of ${book.count}.${others ? "\nOther poems already in the book (take a fresh angle, don't repeat their images):\n" + others : ""}${index === book.count - 1 ? "\nThis is the LAST poem: make it a closing poem that lands." : ""}`;
   const rounds = [];
   let draft = cleanPoem(await ask(cfg, POET_SYSTEM, base + "\n\nWrite the poem.", { max: 450 }));
@@ -1052,7 +1118,7 @@ let busy = false;
 
 function engineLabel(cfg) {
   if (cfg.engine === "cutup") return "cut up and reassembled by the Cut-up machine";
-  if (cfg.engine === "browser") return "written with a small AI model running in the browser" + (cfg.critic ? " and argued over by an AI critic" : "");
+  if (cfg.engine === "browser") return "written with a small AI model running " + (cfg.model === "cpu" ? "on the phone's own processor" : "in the browser") + (cfg.critic ? " and argued over by an AI critic" : "");
   return "written with Gemini's free tier" + (cfg.critic ? " and argued over by an AI critic" : "");
 }
 
@@ -1068,16 +1134,22 @@ function showLogPoem(el, draft, rounds) {
 
 async function startEngine(cfg) {
   if (cfg.engine !== "browser") return cfg;
-  try { await ensureBrowserAI(cfg.model); return cfg; }
-  catch (e) {
-    if (String(e.message) === "NO_WEBGPU") {
-      toast("This browser has no WebGPU, so the in-browser AI can't run here. Using the Cut-up machine instead.", true);
-      document.querySelector("input[name=engine][value=cutup]").checked = true; syncEngineUI();
-      return { ...cfg, engine: "cutup" };
+  try {
+    if (cfg.model === "cpu") { await ensureCPUAI(); return cfg; }
+    if (gpuKnownBroken()) {
+      if (await switchToCPU(cfg, "Last time, this phone's graphics chip couldn't keep the AI running")) return cfg;
+      try { localStorage.removeItem(GPU_BROKEN_KEY); } catch {} // they chose to try the graphics chip again
     }
+    await ensureBrowserAI(cfg.model); return cfg;
+  }
+  catch (e) {
     const why = String(e.message || e);
     if (why === "Stopped") throw new Error("Stopped before the model finished downloading. What's downloaded so far is kept");
-    setStatus("The in-browser AI didn't load: " + why + ".");
+    if (cfg.model !== "cpu" && (why === "NO_WEBGPU" || e.gpuDead || /GPU|WebGPU|adapter|device/i.test(why))) {
+      try { if (await switchToCPU(cfg, why === "NO_WEBGPU" ? "This browser can't use the graphics chip for AI" : "The graphics-chip AI didn't load (" + why.slice(0, 90) + ")")) return cfg; }
+      catch (e2) { if (String(e2.message) === "Stopped") throw e2; }
+    }
+    setStatus("The in-browser AI didn't load: " + (why === "NO_WEBGPU" ? "no WebGPU in this browser" : why) + ".");
     if (confirm("The in-browser AI didn't load:\n\n" + why + ".\n\nMake this chapbook with the Cut-up machine instead?")) {
       toast("Using the Cut-up machine for this one.");
       return { ...cfg, engine: "cutup" };
@@ -1135,6 +1207,7 @@ async function writeChapbook() {
       await saveBook(book);
       await renderBook();
     }
+    book.engineLabel = engineLabel(cfg); await saveBook(book); await renderBook();
     setStatus(stopFlag ? `Stopped with ${book.poems.length} poems. You can still print and share what's here.` : `Done: "${book.title}", ${book.poems.length} poems.`, 1);
     toast(stopFlag ? "Stopped." : "Your chapbook is ready.");
   } catch (e) {
@@ -1321,6 +1394,7 @@ async function refreshShelf() {
 const saved = readSettings();
 applySettings(saved);
 if (!saved && /Android|iPhone|iPad/i.test(navigator.userAgent)) $("model").value = "small";
+if (gpuKnownBroken() && $("model").value !== "cpu") $("model").value = "cpu";
 syncEngineUI();
 $("theme").value = PREMISES[Math.floor(Math.random() * PREMISES.length)];
 document.querySelectorAll("input[name=engine]").forEach((r) => r.addEventListener("change", syncEngineUI));
